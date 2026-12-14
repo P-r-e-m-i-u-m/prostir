@@ -96,6 +96,11 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: claims-bot
           persist-credentials: false
+          # Always the bot's own commit, never a pull request's head. After a pull
+          # request from a fork is merged, that commit is the merge, which checkout
+          # would otherwise refuse as fork code; it is in the base branch by then, so
+          # the refusal is lifted for that event only.
+          allow-unsafe-pr-checkout: ${{ github.event.action == 'closed' && github.event.pull_request.merged == true }}
           sparse-checkout: .github/scripts/claims
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
