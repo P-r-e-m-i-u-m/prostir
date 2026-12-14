@@ -1308,6 +1308,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_place_preview_is_unsupported_and_moves_nothing() {
+        use prostir_proto::request::Command;
+        use prostir_proto::state::ReqId;
+
+        let dir = temp_dir("place-preview");
+        let (pc, mut keys) = started(&dir, 1);
+        let scene = crate::sample_scene();
+        let state = FakeHeadset::state_with_scene(scene.clone());
+        let headset = FakeHeadset::connect_saying(pc.addr(), &mut keys, &state).unwrap();
+        wait_for(&pc, |h| matches!(h, Happened::StreamStarted { .. }));
+        let place = Command::Place {
+            pc: 0,
+            id: DisplayId(1),
+            seen: scene.seq,
+            at: None,
+            distance: Some(1_800),
+            width: None,
+            preview: true,
+        };
+        assert!(pc.send_with_tail(HostMsg::command(ReqId(1), place), Vec::new()));
+        let reply = wait_for(&pc, |h| matches!(h, Happened::Replied { .. }));
+        assert!(matches!(
+            reply.what,
+            Happened::Replied {
+                req: ReqId(1),
+                outcome: Outcome::Failed {
+                    error: ErrorCode::UNSUPPORTED,
+                    ..
+                },
+            }
+        ));
+        assert_eq!(headset.scene(), Some(scene));
+        pc.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Like the PC app, the fake PC answers one ask for a keyframe and ignores the
     /// next ones for 300 ms; a stream started over without its keyframe counts as
     /// just answered.
