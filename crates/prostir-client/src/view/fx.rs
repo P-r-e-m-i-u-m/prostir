@@ -423,16 +423,14 @@ impl Draw<'_> {
     /// menu is see-through. A hand pressing a monitor is drawn stopped on its surface.
     ///
     /// Where the shell has the runtime's models (`loaded`), a hand is drawn as its
-    /// model, see-through glass, and a controller as its model in place of its dot;
-    /// with the room behind the monitors, where the person sees their own hands, a
-    /// hand's model would double them: only its fingertips are drawn (the step 8
-    /// note, section 6).
+    /// model, see-through glass, and a controller as its model in place of its dot,
+    /// whatever the background: with the room behind the monitors too, since hands
+    /// that change when the background does look broken (#756).
     fn hands(&mut self, model: &Model, hands: &Hands, input: &FrameInput, loaded: Loaded) {
         let (p, c) = (*self.p, *self.c);
         let world = model.world();
         let trial = model.trial();
         let runtime_models = trial.runtime_models();
-        let room = model.settings().background.is_room();
         let menu_hand = usize::from(model.settings().left_handed);
         for (h, j) in input.joints.iter().enumerate() {
             let Some(j) = j else { continue };
@@ -451,7 +449,7 @@ impl Draw<'_> {
             let near = near_palm || hands.poking(h) || hands.near_monitor(h).is_some();
             let color = [c.hand[0], c.hand[1], c.hand[2], trial.hand_alpha(near)];
             let mesh = runtime_models && loaded.hands[h];
-            if trial.tips_only() || (mesh && room) {
+            if trial.tips_only() {
                 tip_balls(&j, color, self.out);
             } else if mesh {
                 let alpha = (trial.mesh_alpha(p.hand_mesh_alpha) * p.strength).clamp(0.0, 1.0);

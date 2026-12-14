@@ -368,8 +368,8 @@
   (on Quest, and on headsets with `XR_MSFT_controller_model`), in place of the small
   dot; the buttons do not move yet, and a model's texture in KTX2 is drawn in one grey.
   Hands show as the system's model of a hand, see-through, where the system gives one
-  (`XR_FB_hand_tracking_mesh`); with the "Room" background only the fingertips, since
-  your own hands are in view. Without these, hands and controllers look as before.
+  (`XR_FB_hand_tracking_mesh`), with every background, the room too. Without these,
+  hands and controllers look as before.
 - The keyboard window settles over your own keyboard by itself where the headset
   tracks one (`XR_FB_keyboard_tracking`, on Quest): the camera view sits on the
   keyboard with a margin of 3 cm so the hands show, and stays there for two seconds
