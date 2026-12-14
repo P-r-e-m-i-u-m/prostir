@@ -131,6 +131,8 @@ pub(super) fn spawn_reader(
                             Asked::Known(_) if let Some(code) = refused => {
                                 Outcome::failed(code, "refused by the fake headset")
                             }
+                            Asked::Known(Command::Place { preview: true, .. })
+                            | Asked::Unknown { .. } => Outcome::failed(ErrorCode::UNSUPPORTED, ""),
                             // The arrangement's commands: the scene first, then the reply.
                             Asked::Known(command) => {
                                 let done = lock(&shared.arrangement)
@@ -147,7 +149,6 @@ pub(super) fn spawn_reader(
                                     None => Outcome::Done,
                                 }
                             }
-                            Asked::Unknown { .. } => Outcome::failed(ErrorCode::UNSUPPORTED, ""),
                         };
                         // "No limits" changes its preferences, which it says first, as
                         // the Quest app does.
