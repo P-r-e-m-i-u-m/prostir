@@ -37,7 +37,7 @@ pub struct Corner {
 /// Where the handles stand (see the module).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Outline {
-    /// How far from the eye the handles are (metres, within [`SCALE`]): their sizes go
+    /// How far from the eye the handles are (metres, within `SCALE`): their sizes go
     /// with it.
     pub scale: f32,
     /// The middle of the carrying bar, and the way along it, left to right.

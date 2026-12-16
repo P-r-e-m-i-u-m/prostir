@@ -111,7 +111,7 @@ impl World {
     }
 
     /// The handles of display `id` and the set they move as one (see
-    /// [`World::handle_members`]): one monitor has them round its picture, a set round
+    /// `World::handle_members`): one monitor has them round its picture, a set round
     /// the box of all of theirs in the arrangement's frame, on the circle it stands on,
     /// "All together" taken by the monitor nearest the box's middle. None where there
     /// are none. Allocates nothing once its buffers are large enough.
@@ -196,7 +196,7 @@ impl World {
 
     /// The set being bent is asked to stand at curvature `k` (1 / metres, 0 flat): each
     /// of it round the angle its width goes round a cylinder of radius 1 / `k` (no more
-    /// than 120 degrees, see [`angle_at`]), "All together" all on one cylinder. The
+    /// than 120 degrees, see `angle_at`), "All together" all on one cylinder. The
     /// others make room as for a resize; where they cannot, it goes half the way to
     /// what did not fit, frame after frame, so it comes as near to that as there is
     /// room for. Two tries a frame at most.
