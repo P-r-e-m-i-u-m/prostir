@@ -1004,6 +1004,65 @@ mod tests {
         }
     }
 
+    /// A picture bent from flat to [`MOST_ARC`], anywhere, turned any way: its arc
+    /// stays as long as it is wide, the middle of the arc stays where the picture's
+    /// middle is, and the ends of the arc move only towards the eye along the normal
+    /// and inwards along the picture, never past where the flat edges stood.
+    #[test]
+    fn a_bend_keeps_the_arc_and_its_middle() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 40) as f32 / (1u64 << 24) as f32
+        };
+        for _ in 0..2000 {
+            let at = Placement {
+                position: Vec3::new(next() * 4.0 - 2.0, next() * 2.0, -0.3 - next() * 3.0),
+                rotation: Quat::from_euler(
+                    glam::EulerRot::YXZ,
+                    next() * 6.0 - 3.0,
+                    next() * 2.0 - 1.0,
+                    next() * 0.6 - 0.3,
+                ),
+                width: 0.1 + next() * 2.5,
+            };
+            let height = at.width * 0.5625;
+            let flat = Face::shown(at, height, None);
+            assert_eq!(flat.radius, None);
+            let mut was = flat;
+            for step in 1..=24 {
+                let angle = MOST_ARC * step as f32 / 24.0;
+                let face = Face::shown(at, height, Some(Bend::Angle(angle)));
+                let r = face.radius.expect("curved");
+                let arc = r * angle;
+                assert!(
+                    (arc - at.width).abs() < 1e-4 * at.width.max(1.0),
+                    "{arc} {at:?}"
+                );
+                // The middle of the arc: the chord's middle, back along the normal by the bow.
+                let middle = face.at.position - face.at.normal() * (r - r * m::cos(angle / 2.0));
+                assert!(middle.distance(at.position) < 1e-4, "{middle} {at:?}");
+                // The chord's ends: inwards along the picture, forward along the normal,
+                // further with each step.
+                let along = |f: &Face| {
+                    let to = f.at.position - at.position;
+                    (
+                        to.dot(at.rotation * Vec3::X),
+                        to.dot(at.normal()),
+                        f.at.width,
+                    )
+                };
+                let (x, out, chord) = along(&face);
+                let (_, was_out, was_chord) = along(&was);
+                assert!(x.abs() < 1e-4 && out >= was_out - 1e-5, "{out} {was_out}");
+                assert!(chord <= was_chord + 1e-5 && chord <= at.width, "{chord}");
+                was = face;
+            }
+        }
+    }
+
     /// Edge to edge, a corner on an edge, or apart: no cut; one through another, or two
     /// in one plane over each other: a cut.
     #[test]

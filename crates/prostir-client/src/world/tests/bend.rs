@@ -295,7 +295,11 @@ fn a_profile_keeps_own_bends() {
     }
     sim.settled();
     let new = [11, 12, 13][at];
-    assert!((angle(&sim, new) - own).abs() < 1e-3, "{}", angle(&sim, new));
+    assert!(
+        (angle(&sim, new) - own).abs() < 1e-3,
+        "{}",
+        angle(&sim, new)
+    );
     assert!(sim.world.has_own_bends());
     for n in [11, 12, 13].into_iter().filter(|&n| n != new) {
         assert_eq!(sim.world.curve_of(k(n), &sim.s), None, "{n}");
