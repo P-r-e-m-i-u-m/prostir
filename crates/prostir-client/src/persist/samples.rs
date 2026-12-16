@@ -26,7 +26,7 @@ const KEYBOARD: &str = include_str!("../../tests/samples/0.2.0/keyboard.txt");
 const SETTINGS: &str = include_str!("../../tests/samples/0.2.0/settings.txt");
 
 /// A line of a newer version's, as the plan has it: a word this version does not know.
-const BEND: &str = "bend 0123456789abcdef:3 1.2";
+const ROLL: &str = "roll 0123456789abcdef:3 1.2";
 
 fn pc() -> PcId {
     PcId::parse("0123456789abcdef").unwrap()
@@ -67,6 +67,7 @@ fn desk() -> Desk {
         places,
         &sizes,
         ((Vec3::new(0.0, 1.6, 0.0), 0.25), 1.3, 0.0),
+        &BTreeMap::from([(key(1), 35f32.to_radians())]),
         false
     ));
     assert!(desk.pick_cinema(Some(key(3))));
@@ -104,6 +105,7 @@ fn profiles() -> Slots {
             radius: 1.3,
         }),
         rows: vec![vec![0, 1, 2]],
+        bends: vec![(0, 12.5f32.to_radians())],
         extra: Vec::new(),
         tails: BTreeMap::new(),
     };
@@ -117,6 +119,7 @@ fn profiles() -> Slots {
         places: Vec::new(),
         frame: None,
         rows: Vec::new(),
+        bends: Vec::new(),
         extra: Vec::new(),
         tails: BTreeMap::new(),
     };
@@ -216,6 +219,7 @@ fn the_samples_of_0_2_0_are_read_whole() {
     assert_eq!(got_saved.center, Some((Vec3::new(0.0, 1.6, 0.0), 0.25)));
     assert_eq!(got_saved.radius, Some(1.3));
     assert_eq!(got_saved.tilt, 0.0);
+    assert_eq!(got_saved.bends, want_saved.bends);
     assert_eq!(got.cinema(), Some(key(3)));
     assert_eq!(got.rows(pc()), [vec![key(3), key(1)], vec![key(2)]]);
     assert_eq!(got.rows(PcId([7; 8])), Vec::<Vec<DisplayKey>>::new());
@@ -256,7 +260,7 @@ fn the_samples_say_every_kind_of_line() {
     assert_eq!(first_words(SETTINGS), first_words(&written));
     // Layout: the file's own words, and a place of a display for each.
     let words = first_words(LAYOUT);
-    for word in ["center", "radius", "tilt", "cinema", "rows"] {
+    for word in ["center", "radius", "tilt", "cinema", "rows", "bend"] {
         assert!(words.iter().any(|w| w == word), "{word}");
     }
     // Profiles: each kind of line a profile has.
@@ -269,6 +273,7 @@ fn the_samples_say_every_kind_of_line() {
         "place",
         "shown-place",
         "frame",
+        "bend",
         "rows",
     ] {
         assert!(words.iter().any(|w| w == word), "{word}");
@@ -315,7 +320,7 @@ fn what_is_written_is_in_the_newest_format() {
     }
 }
 
-/// A line of a newer version's (`bend 0123456789abcdef:3 1.2`) comes out of a start
+/// A line of a newer version's (`roll 0123456789abcdef:3 1.2`) comes out of a start
 /// and a write once and in its place: at the end of `layout.txt` and `keyboard.txt`
 /// and `settings.txt`, wherever it stood; after the others in the profile's own
 /// section.
@@ -325,11 +330,11 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
         assert!(text.contains(line), "{line}");
         text.replacen(line, &format!("{line}{added}\n"), 1)
     };
-    let at_the_end = |sample: &str| format!("{sample}{BEND}\n");
+    let at_the_end = |sample: &str| format!("{sample}{ROLL}\n");
     // Layout: before the first line, in the middle, at the end.
     for read in [
-        LAYOUT.replacen("format 2\n", &format!("format 2\n{BEND}\n"), 1),
-        after(LAYOUT, "tilt 0\n", BEND),
+        LAYOUT.replacen("format 2\n", &format!("format 2\n{ROLL}\n"), 1),
+        after(LAYOUT, "tilt 0\n", ROLL),
         at_the_end(LAYOUT),
     ] {
         assert_eq!(
@@ -340,7 +345,7 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
     }
     // Keyboard.
     for read in [
-        KEYBOARD.replacen("format 2\n", &format!("format 2\n{BEND}\n"), 1),
+        KEYBOARD.replacen("format 2\n", &format!("format 2\n{ROLL}\n"), 1),
         at_the_end(KEYBOARD),
     ] {
         assert_eq!(
@@ -349,17 +354,17 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
         );
     }
     // Settings.
-    let settings = SETTINGS.replacen("mic off\n", &format!("mic off\n{BEND}\n"), 1);
+    let settings = SETTINGS.replacen("mic off\n", &format!("mic off\n{ROLL}\n"), 1);
     assert_eq!(
         rewrite(File::Settings, &settings).unwrap(),
         at_the_end(SETTINGS)
     );
     // Profiles: in the middle of a section, and at the end of each: after the
     // profile's own lines, and in its own section.
-    let in_work = PROFILES.replacen("rows 0 1 2\n", &format!("rows 0 1 2\n{BEND}\n"), 1);
+    let in_work = PROFILES.replacen("rows 0 1 2\n", &format!("rows 0 1 2\n{ROLL}\n"), 1);
     for read in [
-        PROFILES.replacen("auto 0 2\n", &format!("auto 0 2\n{BEND}\n"), 1),
-        PROFILES.replacen("name Робота\n", &format!("name Робота\n{BEND}\n"), 1),
+        PROFILES.replacen("auto 0 2\n", &format!("auto 0 2\n{ROLL}\n"), 1),
+        PROFILES.replacen("name Робота\n", &format!("name Робота\n{ROLL}\n"), 1),
         in_work.clone(),
     ] {
         assert_eq!(rewrite(File::Profiles, &read).unwrap(), in_work, "{read}");
@@ -369,7 +374,7 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
     // The profile that has the line: read into it, and gone with it.
     let (mut slots, skipped) = profiles::parse(&in_work).unwrap();
     assert!(skipped.is_empty() && skipped.kept.is_empty());
-    assert_eq!(slots[0].extra, [BEND]);
+    assert_eq!(slots[0].extra, [ROLL]);
     assert!(slots[1].extra.is_empty());
     let text = |slots: &Slots| {
         let mut out = String::new();
@@ -378,16 +383,16 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
     };
     // Renamed: it stays, once.
     slots[0].name = Some("Нова".into());
-    assert_eq!(text(&slots).matches(BEND).count(), 1);
+    assert_eq!(text(&slots).matches(ROLL).count(), 1);
     assert!(text(&slots).contains("name Нова\n"));
     // Moved in the list: it goes along.
     slots.reverse();
     let moved = text(&slots);
-    assert_eq!(moved.matches(BEND).count(), 1);
-    assert!(moved.find(BEND) > moved.find("[1]"));
+    assert_eq!(moved.matches(ROLL).count(), 1);
+    assert!(moved.find(ROLL) > moved.find("[1]"));
     // Deleted: it goes.
     slots.remove(1);
-    assert_eq!(text(&slots).matches(BEND).count(), 0);
+    assert_eq!(text(&slots).matches(ROLL).count(), 0);
 }
 
 /// A line this version knows by its first word, but cannot read, is not kept: it is
@@ -407,6 +412,47 @@ fn a_known_word_with_a_bad_value_is_passed_over() {
     let (slots, skipped) = profiles::parse(&read).unwrap();
     assert_eq!((skipped.count, skipped.first), (1, Some(3)));
     assert_eq!(slots.len(), 1, "that profile is not read, the other is");
+}
+
+/// A monitor bent by hand: more than 120 degrees is 120; less than none, or not a
+/// number, is no line (passed over in `layout.txt`, and in a profile, which is read
+/// without it); one of a display that has no place now, or a monitor a profile does
+/// not have, is kept in `layout.txt` as a place is, and not in a profile; what a newer
+/// version adds after the angle stays on the line.
+#[test]
+fn bend_lines() {
+    use prostir_layout::space::MOST_ARC;
+    const LINE: &str = "bend 0123456789abcdef:1 35\n";
+    let with = |line: &str| LAYOUT.replacen(LINE, &format!("{line}\n"), 1);
+    let bends = |text: &str| Desk::parse(text).unwrap().0.arrangement().bends.clone();
+    assert_eq!(
+        bends(&with("bend 0123456789abcdef:1 300"))[&key(1)],
+        MOST_ARC
+    );
+    for bad in [
+        "bend 0123456789abcdef:1 -5",
+        "bend 0123456789abcdef:1 wide",
+        "bend 0123456789abcdef:1 NaN",
+        "bend nobody 30",
+    ] {
+        let (desk, skipped) = Desk::parse(&with(bad)).unwrap();
+        assert!(desk.arrangement().bends.is_empty(), "{bad}");
+        assert_eq!(skipped.count, 1, "{bad}");
+    }
+    assert_eq!(bends(&with("bend 0123456789abcdef:9 20")).len(), 1);
+    let tail = with("bend 0123456789abcdef:1 35 7");
+    assert_eq!(rewrite(File::Desk, &tail).unwrap(), tail);
+
+    const OWN: &str = "bend 0 12.5\n";
+    let profile = |line: &str| profiles::parse(&PROFILES.replacen(OWN, line, 1)).unwrap().0;
+    for bad in ["bend 0 -3\n", "bend 0 wide\n", "bend 9 30\n", "bend x 30\n"] {
+        let read = profile(bad);
+        assert_eq!(read.len(), 2, "{bad}");
+        assert!(read[0].bends.is_empty(), "{bad}");
+    }
+    assert_eq!(profile("bend 0 500\n")[0].bends, [(0, MOST_ARC)]);
+    let tail = PROFILES.replacen(OWN, "bend 0 12.5 vertical 3\n", 1);
+    assert_eq!(rewrite(File::Profiles, &tail).unwrap(), tail);
 }
 
 /// Whether two texts of a file are the same model: the same lines, word for word, the

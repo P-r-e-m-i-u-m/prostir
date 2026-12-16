@@ -4,6 +4,10 @@
 //! These are methods of [`World`](super::World). The fields they work on are in `World`
 //! itself, in the parent module.
 
+mod bend;
 mod hold;
 mod release;
 mod resize;
+
+pub use bend::HandleSet;
+pub(super) use bend::{Bending, Bent};

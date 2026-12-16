@@ -29,6 +29,8 @@ mod screens;
 #[cfg(test)]
 mod tests;
 
+pub use grabs::HandleSet;
+
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -502,6 +504,12 @@ pub struct World {
     unbent_first: FirstCuts,
     /// The monitor resized with both hands.
     resizing: Option<DisplayKey>,
+    /// The set bent by a hand, and each of it (see [`World::bend_start`]).
+    bending: Option<grabs::Bending>,
+    bent: Vec<grabs::Bent>,
+    /// The monitors a handle moves as one (see [`World::handle_set`]), kept to be
+    /// filled again rather than made anew.
+    handle_group: Vec<DisplayKey>,
     /// The room the others make for a monitor resized in a hand (with both, or by a
     /// controller's stick), from where everything stood when that began until it is let
     /// go (see [`World::resize_to`]).
@@ -658,6 +666,9 @@ impl World {
             grabs: Default::default(),
             unbent_first: FirstCuts::new(),
             resizing: None,
+            bending: None,
+            bent: Vec::new(),
+            handle_group: Vec::new(),
             apart: layout::Apart::default(),
             full: None,
             wanted: None,
@@ -836,9 +847,11 @@ impl World {
         self.curve_supported && (self.menu_radius(s).is_some() || self.has_own_bends())
     }
 
-    /// Whether a monitor is bent by hand (the menu shows "Custom" then).
+    /// Whether a monitor that shows is bent by hand (the menu shows "Custom" then). One
+    /// away for now keeps its own angle for when it comes back, but does not count:
+    /// nothing seen is bent so.
     pub fn has_own_bends(&self) -> bool {
-        !self.bends.is_empty()
+        self.bends.keys().any(|k| self.streams(*k))
     }
 
     /// The height of display `id` where it goes.

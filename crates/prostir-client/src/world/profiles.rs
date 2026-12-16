@@ -31,6 +31,7 @@ impl World {
             center: Some(self.center),
             radius: Some(self.radius),
             tilt: self.tilt,
+            bends: self.bends.clone(),
         };
         let monitors: Vec<(DisplayKey, Mode)> = self
             .lineup
@@ -118,7 +119,20 @@ impl World {
         };
         let (frame, rows) = (switch.frame, switch.rows.clone());
         let shown = std::mem::take(&mut switch.shown_places);
+        let bends = std::mem::take(&mut switch.bends);
         let radius = frame.map_or(layout::RADIUS, |f| f.radius);
+        // Its monitors bent as it says, the others it makes following the menu's curve
+        // (in cinema too: the desk arrangement is kept with them).
+        let was = self.bends.clone();
+        for id in &ids {
+            self.bends.remove(id);
+        }
+        for &(i, angle) in &bends {
+            if let Some(id) = ids.get(i) {
+                self.bends.insert(*id, angle);
+            }
+        }
+        self.recurve |= self.bends != was;
         match switch.made(ids, now) {
             Made::Places(made) if self.cinema => {
                 self.switch = None;
@@ -133,8 +147,13 @@ impl World {
                     desk.placements.insert(id, p);
                 }
                 let tilt = frame.map_or(desk.tilt, |f| f.tilt);
-                self.desk
-                    .keep(desk.placements, &desk.sizes, (at, radius, tilt), false);
+                self.desk.keep(
+                    desk.placements,
+                    &desk.sizes,
+                    (at, radius, tilt),
+                    &self.bends,
+                    false,
+                );
                 self.saves.mark(File::Desk);
                 self.rows_from(rows);
             }

@@ -1220,8 +1220,38 @@ impl Trial {
             return None;
         }
         sim.s.curve = curve;
+        // As the menu does it: every monitor follows it.
+        sim.world.clear_bends();
         sim.world.curve_chosen(&sim.s);
         Some(format!("curve {curve:?}"))
+    }
+
+    /// The set of a monitor (with "One monitor", "Row" or "All together") bent by a
+    /// hand, frame by frame, from where it stands to a curvature from flat to as far as
+    /// a monitor curves, and let go. Bending keeps every picture's width (its arc is as
+    /// long as it is wide): the others only move.
+    fn bend(&mut self, rng: &mut Lcg) -> Option<String> {
+        let all = self.shown_displays();
+        let m = all[rng.below(all.len())].0;
+        self.sim.s.magnet = rng.f() < 0.5;
+        self.sim.s.drag = [Drag::One, Drag::Row, Drag::All][rng.below(3)];
+        let k0 = self.sim.world.bend_start(k(m), &self.sim.s)?;
+        let to = rng.f() * 3.0;
+        for i in 1..=10 {
+            let sim = &mut self.sim;
+            sim.world.bend(&sim.s, k0 + (to - k0) * i as f32 / 10.0);
+            sim.after(11);
+        }
+        self.sim.world.bend_end();
+        for (n, p, _) in &all {
+            let now = self.sim.world.placement(k(*n)).map(|p| p.width);
+            assert_eq!(now, Some(p.width), "{n} keeps its width");
+        }
+        let drag = self.sim.s.drag;
+        Some(format!(
+            "bend {m} ({drag:?}, magnet {}) to {to}",
+            self.sim.s.magnet
+        ))
     }
 
     /// The floor found 1 to 1.7 m under the eyes, or not known.
@@ -1314,6 +1344,7 @@ impl Trial {
             Step::Toggle => self.toggle(rng),
             Step::Cinema => self.cinema_and_back(rng),
             Step::Curve => self.curve(rng),
+            Step::Bend => self.bend(rng),
             Step::Floor => self.floor(rng),
             Step::Remove => self.remove(rng),
             Step::Profile => self.profile(),
@@ -1351,6 +1382,8 @@ enum Step {
     Cinema,
     /// Another curve.
     Curve,
+    /// A monitor, its row or all of them bent by hand.
+    Bend,
     /// The floor found somewhere, or not known.
     Floor,
     /// A monitor removed by the PC.

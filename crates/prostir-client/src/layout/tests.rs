@@ -901,6 +901,7 @@ fn two_rows_survive_everything() {
         keyed(p.clone()),
         &BTreeMap::new(),
         (center, RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     same(&numbered(&reread(&desk).saved.placements), "restarted");
@@ -1364,12 +1365,14 @@ fn cinema_view_keeps_the_desk_arrangement() {
         keyed(arranged.clone()),
         &sizes,
         (center, RADIUS, 0.0),
+        &BTreeMap::new(),
         false
     ));
     assert!(!desk.keep(
         keyed(cinema(&two, None)),
         &sizes,
         (center, RADIUS, 0.0),
+        &BTreeMap::new(),
         true
     ));
     for kept in [desk.arrangement(), reread(&desk).arrangement()] {
@@ -1396,6 +1399,7 @@ fn cinema_in_one_pass_needs_no_file() {
             keyed(arrange(Preset::Wall, &two, Some(0), None, None)),
             &sizes,
             (center, RADIUS, 0.0),
+            &BTreeMap::new(),
             false,
         );
         was
@@ -1403,13 +1407,25 @@ fn cinema_in_one_pass_needs_no_file() {
     let mut at_desk = arrange(Preset::Arc, &two, Some(0), None, None);
     at_desk.get_mut(&0).unwrap().position += Vec3::new(-0.2, 0.1, 0.0);
     // Cinema on: the desk is kept first (`World::set_cinema`).
-    assert!(desk.keep(keyed(at_desk.clone()), &sizes, (center, RADIUS, 0.0), false));
+    assert!(desk.keep(
+        keyed(at_desk.clone()),
+        &sizes,
+        (center, RADIUS, 0.0),
+        &BTreeMap::new(),
+        false
+    ));
     // The cinema view, moved by hand, kept as cinema is not.
     let mut view = keyed(cinema(&two, None));
     for p in view.values_mut() {
         p.position += Vec3::new(0.3, 0.0, -0.4);
     }
-    assert!(!desk.keep(view.clone(), &sizes, (center, RADIUS, 0.0), true));
+    assert!(!desk.keep(
+        view.clone(),
+        &sizes,
+        (center, RADIUS, 0.0),
+        &BTreeMap::new(),
+        true
+    ));
     // Saved as a profile while in cinema.
     let monitors = modes(&[(k(0), 2560, 1440), (k(1), 1920, 1080)]);
     let live = Arrangement {
@@ -1418,6 +1434,7 @@ fn cinema_in_one_pass_needs_no_file() {
         center: Some(center),
         radius: Some(RADIUS),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let profile = crate::profiles::Profile::of(
         &monitors,
@@ -1454,7 +1471,13 @@ fn desk_keeps_sizes_and_center() {
         (7, (800, 600)),
     ]));
     let center = (Vec3::new(0.1, 0.0, -0.2), 0.7);
-    desk.keep(keyed(arranged), &sizes, (center, RADIUS, 0.0), false);
+    desk.keep(
+        keyed(arranged),
+        &sizes,
+        (center, RADIUS, 0.0),
+        &BTreeMap::new(),
+        false,
+    );
     let reread = reread(&desk);
     for saved in [desk.arrangement(), reread.arrangement()] {
         assert_eq!(saved.sizes.len(), 2);
@@ -1676,6 +1699,7 @@ fn two_pcs_with_a_display_of_one_number() {
         [(a3, p(-0.5)), (b3, p(0.5))],
         &BTreeMap::new(),
         ((Vec3::ZERO, 0.0), RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     let back = reread(&desk);
@@ -1738,7 +1762,13 @@ fn any_desk_kept_reads_back() {
         }
         let mut desk = Desk::default();
         let center = (Vec3::new(float(&mut rng), 1.0, 0.0), float(&mut rng));
-        desk.keep(places, &sizes, (center, float(&mut rng), 0.0), false);
+        desk.keep(
+            places,
+            &sizes,
+            (center, float(&mut rng), 0.0),
+            &BTreeMap::new(),
+            false,
+        );
         let mut text = String::new();
         desk.write_text(&mut text);
         let (back, skipped) = Desk::parse(&text).unwrap();
@@ -1959,6 +1989,7 @@ fn saved_profile(
         center: Some(center),
         radius: Some(RADIUS),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let profile = crate::profiles::Profile::of(&modes(m), primary, Vec::new(), &live, None, rows);
     let all = vec![profile];
@@ -2130,6 +2161,7 @@ fn in_cinema_a_profile_keeps_the_desk_saved_before_it() {
         center: Some(desk_center),
         radius: Some(1.3),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let view = cinema(&three, None);
     let live = |placements: &BTreeMap<u32, Placement>| Arrangement {
@@ -2138,6 +2170,7 @@ fn in_cinema_a_profile_keeps_the_desk_saved_before_it() {
         center: Some((Vec3::ZERO, 0.0)),
         radius: Some(RADIUS),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let rows = vec![vec![0, 1, 2]];
     let m = modes(&three);
@@ -2196,6 +2229,7 @@ fn a_profile_laid_out_lying_down_is_seen_lying_down() {
         center: Some(saved_at),
         radius: Some(RADIUS),
         tilt: lying,
+        bends: BTreeMap::new(),
     };
     let profile =
         crate::profiles::Profile::of(&modes(&m), Some(1), Vec::new(), &live, None, &then.rows);

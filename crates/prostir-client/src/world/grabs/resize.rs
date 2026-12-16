@@ -45,6 +45,7 @@ impl World {
     pub(in super::super) fn in_resize(&self) -> bool {
         self.apart.on()
             && (self.resizing.is_some()
+                || self.bending.is_some()
                 || (0..2).any(|i| {
                     self.grabs[i].held.is_some_and(|h| h.display().is_some())
                         && (self.resizes_in(i) || self.grabs[i].paused)
@@ -419,6 +420,9 @@ impl World {
 
     /// The other hand took hold of monitor `id` too: both resize it. Its width then.
     pub fn resize_start(&mut self, id: DisplayKey) -> Option<f32> {
+        if self.bending.is_some() {
+            return None;
+        }
         let width = self.placements.get(&id)?.width;
         self.resizing = Some(id);
         self.resized(id);

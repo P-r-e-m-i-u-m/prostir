@@ -148,6 +148,9 @@ pub struct ProfileSwitch {
     /// saved before they were kept): each takes its place when the monitors do, or,
     /// shown only later, when its stream starts.
     pub shown_places: Vec<(DisplayKey, Placement)>,
+    /// The monitors bent by hand, by place in the profile's monitors, with their own
+    /// angles (radians): the others follow the menu's curve.
+    pub bends: Vec<(usize, f32)>,
     pub ids: Option<Vec<DisplayKey>>,
     /// Until when it waits for its monitors to stream, once the PC made them.
     pub until: Option<Instant>,
@@ -171,6 +174,7 @@ impl ProfileSwitch {
             frame: None,
             rows: Vec::new(),
             shown_places: Vec::new(),
+            bends: Vec::new(),
             ids: None,
             until: None,
         }

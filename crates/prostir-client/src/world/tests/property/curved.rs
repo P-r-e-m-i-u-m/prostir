@@ -1,7 +1,8 @@
 //! Curved monitors on the random desks: the same desks and steps as the flat ones, on
 //! "Gentle" and "Strong", each display taken as drawn (a curved one on its cylinder,
 //! windows flat) by the brute-force test (`space::reference`), made a millimetre
-//! smaller on every side: none may cut into another. And some desks that stand just
+//! smaller on every side: none may cut into another, also with monitors bent by hand,
+//! each round its own angle. And some desks that stand just
 //! so: monitors on one cylinder, over the PC's displays, half cylinders, two rows.
 
 use super::*;
@@ -100,8 +101,9 @@ fn curved_desks(
     }
 }
 
-/// The step sets of the flat desks, and the curve changed among them.
-const STEP_SETS: [&[Step]; 11] = [
+/// The step sets of the flat desks, and the curve changed among them, and monitors bent
+/// by hand round their own angles (0 to 120 degrees).
+const STEP_SETS: [&[Step]; 13] = [
     &[Step::Drop],
     &[Step::Carry, Step::Drop],
     &[Step::CarryOne, Step::DropOne],
@@ -113,6 +115,8 @@ const STEP_SETS: [&[Step]; 11] = [
     &[Step::Resize, Step::PcDisplays, Step::LineUp],
     &[Step::Resize, Step::Drop, Step::Carry],
     &[Step::Curve, Step::Resize, Step::Drop, Step::LineUp],
+    &[Step::Bend, Step::Resize, Step::Carry, Step::Drop],
+    &[Step::Bend, Step::Curve, Step::LineUp, Step::CarryAll],
 ];
 
 /// Each step set on `cases` desks of [`SIZES`] and of [`WIDE`], on `curve`.

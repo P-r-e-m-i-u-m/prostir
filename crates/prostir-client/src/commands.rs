@@ -125,6 +125,7 @@ mod tests {
             places: Vec::new(),
             frame: None,
             rows: Vec::new(),
+            bends: Vec::new(),
             extra: Vec::new(),
             tails: std::collections::BTreeMap::new(),
         };

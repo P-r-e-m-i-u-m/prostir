@@ -981,6 +981,7 @@ fn a_monitor_placed_by_hand_is_left_as_it_is() {
         laid.clone(),
         &sizes,
         ((Vec3::ZERO, 0.0), layout::RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     let mut text = String::new();
@@ -1102,6 +1103,7 @@ fn a_standard_desk_from_the_file_keeps_the_standard_size() {
         laid,
         &sizes,
         ((Vec3::ZERO, 0.0), layout::RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     let mut text = String::new();

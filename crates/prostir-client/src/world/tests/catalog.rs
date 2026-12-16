@@ -24,6 +24,7 @@ fn connecting_puts_monitors_where_the_file_says() {
         laid.clone(),
         &sizes,
         ((Vec3::ZERO, 0.0), layout::RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     let mut text = String::new();

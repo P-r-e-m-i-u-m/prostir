@@ -559,6 +559,7 @@ impl World {
                 .map(|(id, p)| (*id, *p)),
             &self.placed_for,
             (self.center, self.radius, self.tilt),
+            &self.bends,
             self.cinema,
         );
         if kept {
@@ -575,6 +576,10 @@ impl World {
         self.placements.retain(|id, _| window(screens, *id));
         self.placements.extend(saved.placements);
         self.placed_for = saved.sizes;
+        if saved.bends != self.bends {
+            self.bends = saved.bends;
+            self.recurve = true;
+        }
         self.radius = saved.radius.unwrap_or(layout::RADIUS);
         // A desk never kept (none saved yet) keeps the tilt of the preset.
         if saved.center.is_some() {

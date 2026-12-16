@@ -249,10 +249,12 @@ struct Part<K> {
     px: PixelSize,
     /// How it is curved (see `space::Face::shown`); none flat.
     curve: Option<Bend>,
-    /// Where it stood when the resize began, as seen there: two may stay as deep in each
-    /// other as they were then.
+    /// Where it stood when the resize began, as seen there, and how it was curved then:
+    /// two may stay as deep in each other as they were then. Bent since, it may cut no
+    /// deeper for that.
     first: Placement,
     first_look: Look,
+    first_curve: Option<Bend>,
     /// Where it goes back to when nothing reaches it.
     home: Placement,
     /// Where the last step that fitted left it.
@@ -290,6 +292,11 @@ impl<K> Part<K> {
     /// Its face at `p`, as drawn.
     fn face(&self, p: &Placement) -> Face {
         Face::shown(*p, p.height(self.px), self.curve)
+    }
+
+    /// Its face where it stood when the resize began, as drawn then.
+    fn first_face(&self) -> Face {
+        Face::shown(self.first, self.first.height(self.px), self.first_curve)
     }
 
     fn put(&mut self, at: Placement, eye: Vec3) {
@@ -437,9 +444,9 @@ impl<K: Key> Apart<K> {
     /// with them. Later, one that stands elsewhere than the last step left it was moved
     /// by something else, and is at home there now; one more joins, one gone leaves; the
     /// others keep their homes. Those `piece` says move as one; those `held` says are in
-    /// the other hand; each curved as `curve` says (see `space::Face::shown`), a new
-    /// curve as a new size. Whether anything
-    /// changed.
+    /// the other hand; each curved as `curve` says (see `space::Face::shown`): bent
+    /// anew, it is drawn so from then on, and what it cut into at first is as it was
+    /// curved then. Whether anything changed.
     pub fn sync(
         &mut self,
         placements: &BTreeMap<K, Placement>,
@@ -473,6 +480,7 @@ impl<K: Key> Apart<K> {
                     curve,
                     first: p,
                     first_look: look,
+                    first_curve: curve,
                     home: p,
                     now: p,
                     at: p,
@@ -492,11 +500,12 @@ impl<K: Key> Apart<K> {
                 continue;
             };
             changed |= a.held != held || a.now != p || a.px != px || a.curve != curve;
-            if a.px != px || a.curve != curve || (a.now != p && !held) {
-                (a.px, a.curve) = (px, curve);
-                a.first = p;
+            if a.px != px || (a.now != p && !held) {
+                a.px = px;
+                (a.first, a.first_curve) = (p, curve);
                 a.first_look = a.look_at(&p, eye);
             }
+            a.curve = curve;
             if a.now != p {
                 (a.home, a.now, a.moved) = (p, p, false);
             }
@@ -874,15 +883,19 @@ impl<K: Key> Apart<K> {
     fn deep_at(&self, a: usize, b: usize, first: bool) -> f32 {
         let (pa, pb) = (&self.parts[a], &self.parts[b]);
         let mut deep = self.deep.borrow_mut();
-        let (known, p, q) = if first {
-            (&mut deep.first, &pa.first, &pb.first)
+        let known = if first {
+            &mut deep.first
         } else {
-            (&mut deep.now, &pa.now, &pb.now)
+            &mut deep.now
         };
         if let Some(&(_, depth)) = known.iter().find(|(pair, _)| *pair == (a, b)) {
             return depth;
         }
-        let depth = cut_depth(&pa.face(p), &pb.face(q));
+        let depth = if first {
+            cut_depth(&pa.first_face(), &pb.first_face())
+        } else {
+            cut_depth(&pa.face(&pa.now), &pb.face(&pb.now))
+        };
         known.push(((a, b), depth));
         depth
     }

@@ -1,0 +1,260 @@
+//! Scenarios of bending by hand and the handles (`world/grabs/bend.rs`): which monitors
+//! a bend takes, how far, what the others do, what the menu and a reset do to it, and
+//! how it is kept.
+
+use super::*;
+use crate::settings::Curve;
+use prostir_layout::space::{Bend, MOST_ARC};
+
+/// The set of monitor `n` bent with `drag` from where it stands to curvature `k`, over
+/// a few frames, and let go.
+fn bend(sim: &mut Sim, n: u32, drag: Drag, k: f32) {
+    sim.s.drag = drag;
+    let k0 = sim.world.bend_start(super::k(n), &sim.s).expect("bent");
+    for i in 1..=8 {
+        sim.world.bend(&sim.s, k0 + (k - k0) * i as f32 / 8.0);
+        sim.after(11);
+    }
+    sim.world.bend_end();
+}
+
+/// The angle display `n` is drawn round (0 flat).
+fn angle(sim: &Sim, n: u32) -> f32 {
+    let p = sim.place(k(n));
+    sim.world
+        .curve_of(k(n), &sim.s)
+        .map_or(0.0, |b| b.angle(p.width))
+}
+
+/// Every pair of the shown displays that cuts into another as drawn.
+fn cutting(sim: &Sim) -> Vec<(DisplayKey, DisplayKey)> {
+    let w = &sim.world;
+    let faces: Vec<(DisplayKey, Face)> = w
+        .sizes
+        .iter()
+        .filter_map(|&(id, _, _)| {
+            let p = *w.placements.get(&id)?;
+            Some((id, w.face(&sim.s, id, &p, w.height_of(id))))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (i, a) in faces.iter().enumerate() {
+        for b in &faces[i + 1..] {
+            if space::cut(&a.1, &b.1) {
+                out.push((a.0, b.0));
+            }
+        }
+    }
+    out
+}
+
+/// "One monitor": only the one bent bends, round its width times the curvature, its
+/// width (along its arc) and its middle as they were; the others stay flat and where
+/// they were. It is kept, and the menu shows "Custom".
+#[test]
+fn one_monitor_bends_alone() {
+    let mut sim = Sim::at_desk();
+    let before = sim.places();
+    assert!(!sim.world.has_own_bends());
+    bend(&mut sim, 2, Drag::One, 1.0);
+    let w = sim.place(k(2)).width;
+    assert!((angle(&sim, 2) - w).abs() < 1e-5, "{}", angle(&sim, 2));
+    assert_eq!(sim.world.curve_of(k(2), &sim.s), Some(Bend::Angle(w)));
+    assert!(
+        near(&sim.place(k(2)), &before[&k(2)]),
+        "it stays where it is"
+    );
+    for n in [1, 3] {
+        assert_eq!(angle(&sim, n), 0.0);
+        assert!(near(&sim.place(k(n)), &before[&k(n)]), "{n} stays");
+    }
+    assert!(sim.world.has_own_bends());
+    assert_eq!(sim.world.desk().arrangement().bends.len(), 1, "kept");
+    assert!(sim.world.take_saves().has(File::Desk));
+    assert!(cutting(&sim).is_empty());
+}
+
+/// "Row": the row the monitor is glued in bends, all on one cylinder; "All
+/// together": every monitor.
+#[test]
+fn a_row_and_all_bend_together() {
+    for drag in [Drag::Row, Drag::All] {
+        let mut sim = Sim::at_desk();
+        sim.s.magnet = true;
+        bend(&mut sim, 1, drag, 0.8);
+        for n in 1..=3 {
+            let w = sim.place(k(n)).width;
+            assert!((angle(&sim, n) - 0.8 * w).abs() < 1e-5, "{drag:?} {n}");
+        }
+        assert!(cutting(&sim).is_empty(), "{drag:?}");
+    }
+}
+
+/// Bent flat again with the menu's curve flat, a monitor follows the menu again (no
+/// own angle); with the menu's curve on, it stays flat (an own angle of nothing). A
+/// bend let go where it began changes nothing. No monitor goes round more than 120
+/// degrees.
+#[test]
+fn flat_again_and_as_far_as_it_goes() {
+    let mut sim = Sim::at_desk();
+    bend(&mut sim, 2, Drag::One, 1.0);
+    bend(&mut sim, 2, Drag::One, 0.0);
+    assert!(!sim.world.has_own_bends(), "follows the flat menu");
+    assert!(sim.world.desk().arrangement().bends.is_empty());
+
+    sim.s.curve = Curve::Gentle;
+    sim.world.curve_chosen(&sim.s);
+    sim.settled();
+    let gentle = angle(&sim, 2);
+    assert!(gentle > 0.1);
+    sim.s.drag = Drag::One;
+    let k0 = sim.world.bend_start(k(2), &sim.s).expect("bent");
+    assert!((k0 * sim.place(k(2)).width - gentle).abs() < 1e-5, "{k0}");
+    sim.world.bend_end();
+    assert!(!sim.world.has_own_bends(), "nothing changed");
+    bend(&mut sim, 2, Drag::One, 0.0);
+    assert_eq!(angle(&sim, 2), 0.0, "flat on a curved menu");
+    assert_eq!(sim.world.curve_of(k(2), &sim.s), None);
+    assert!(sim.world.has_own_bends());
+
+    bend(&mut sim, 2, Drag::One, 50.0);
+    assert!(
+        (angle(&sim, 2) - MOST_ARC).abs() < 1e-5,
+        "{}",
+        angle(&sim, 2)
+    );
+}
+
+/// The menu's curve chosen, or the arrangement reset: every monitor follows the menu
+/// again. A preset laid out and the arrangement made larger keep each angle.
+#[test]
+fn the_menu_and_reset_take_own_bends() {
+    let mut sim = Sim::at_desk();
+    bend(&mut sim, 2, Drag::One, 1.0);
+    let own = angle(&sim, 2);
+    sim.world.preset_chosen(&sim.s, sim.now);
+    sim.settled();
+    assert!((angle(&sim, 2) - own).abs() < 1e-5, "a preset keeps it");
+
+    // Everything made larger together: its shape stays.
+    sim.s.drag = Drag::All;
+    let thing = Thing::Display(k(1));
+    let from = sim.world.hold_any(thing, &sim.s).expect("taken");
+    sim.world.resize_start(k(1)).expect("resized");
+    sim.world.resize(&sim.s, from.width * 1.2, sim.head.0);
+    sim.world.resize_end();
+    sim.world.let_go_of(thing, &sim.s, sim.now);
+    sim.settled();
+    assert_eq!(
+        sim.world.bends.get(&k(2)).copied(),
+        Some(own),
+        "the same angle"
+    );
+
+    sim.world.clear_bends();
+    assert!(!sim.world.has_own_bends());
+    assert_eq!(angle(&sim, 2), 0.0);
+    bend(&mut sim, 2, Drag::One, 1.0);
+    sim.world
+        .reset_arrangement(&sim.s, (Vec3::ZERO, -Vec3::Z), sim.now);
+    assert!(!sim.world.has_own_bends(), "reset");
+}
+
+/// Its edges come in and towards the eye: one standing in front of its right edge
+/// makes room as it bends; held by the other hand it cannot, and the bend stops as
+/// far as there is room, cutting into nothing.
+#[test]
+fn the_others_make_room() {
+    for held in [false, true] {
+        let mut sim = Sim::at_desk();
+        sim.s.magnet = false;
+        // 1 stands in the middle, facing the eye.
+        let one = sim.place(k(1));
+        let edge = one.position + one.rotation * Vec3::X * (one.width / 2.0);
+        let front = Placement {
+            position: edge + one.normal() * 0.06 - one.rotation * Vec3::X * 0.125,
+            rotation: one.rotation,
+            width: 0.6,
+        };
+        sim.world.placements.insert(k(3), front);
+        sim.settled();
+        assert!(near(&sim.place(k(3)), &front), "where it was put");
+        assert!(cutting(&sim).is_empty(), "clear while flat");
+        if held {
+            sim.world
+                .hold_any(Thing::Display(k(3)), &sim.s)
+                .expect("taken");
+        }
+        bend(&mut sim, 1, Drag::One, 1.5);
+        assert!(cutting(&sim).is_empty(), "held {held}");
+        let moved = sim.place(k(3)).position.distance(front.position);
+        let wanted = 1.5 * one.width;
+        if held {
+            assert!(moved < 1e-5, "held, it stays");
+            assert!(angle(&sim, 1) < wanted - 0.05, "{}", angle(&sim, 1));
+            assert!(angle(&sim, 1) > 0.0, "as far as there is room");
+        } else {
+            assert!(moved > 0.001, "made room: {moved} {}", angle(&sim, 1));
+            assert!((angle(&sim, 1) - wanted.min(MOST_ARC)).abs() < 1e-4);
+        }
+    }
+}
+
+/// The handles: of one monitor round its picture, taken by it; of a glued row round
+/// the box of it, taken by its anchor; of "All together" taken by the middle one.
+/// None in cinema; no bending handle where the runtime draws no curves, and nothing
+/// to bend then.
+#[test]
+fn handle_sets() {
+    let mut sim = Sim::at_desk();
+    sim.s.magnet = true;
+    sim.s.drag = Drag::One;
+    let one = sim.world.handle_set(k(1), &sim.s).expect("handles");
+    assert_eq!(one.anchor, k(1));
+    assert!(one.bend);
+    assert!(one.outline.bar.y < sim.place(k(1)).position.y);
+    sim.s.drag = Drag::All;
+    let all = sim.world.handle_set(k(3), &sim.s).expect("handles");
+    assert_eq!(all.anchor, k(1), "the middle one");
+    assert!(all.outline.width > 3.0 * sim.place(k(1)).width * 0.9);
+    sim.s.drag = Drag::Row;
+    let row = sim.world.handle_set(k(3), &sim.s).expect("handles");
+    let anchor = sim.world.anchor_of(&[k(1), k(2), k(3)]);
+    assert_eq!(Some(row.anchor), anchor);
+
+    let mut flat = Sim::at_desk();
+    flat.world.curve_supported = false;
+    let h = flat.world.handle_set(k(1), &flat.s).expect("handles");
+    assert!(!h.bend);
+    assert_eq!(flat.world.bend_start(k(1), &flat.s), None);
+
+    cinema(&mut sim, true);
+    assert_eq!(sim.world.handle_set(k(1), &sim.s), None);
+}
+
+/// Kept in `layout.txt`, a monitor's own angle comes back after a restart; the
+/// menu shows "Custom" only once a bent monitor shows.
+#[test]
+fn own_bends_come_back() {
+    let mut sim = Sim::at_desk();
+    bend(&mut sim, 2, Drag::One, 1.0);
+    let own = angle(&sim, 2);
+    let mut text = String::new();
+    sim.world.desk().write_text(&mut text);
+    assert!(text.contains(&format!("bend {} ", k(2))), "{text}");
+
+    let mut again = Sim::new(Some(&text));
+    again.connect(PC);
+    again.list(three());
+    assert!(!again.world.has_own_bends(), "none shows yet");
+    for n in 1..=3 {
+        again.stream(n, QHD);
+    }
+    again.settled();
+    assert!(again.world.has_own_bends());
+    assert!(
+        (angle(&again, 2) - own).abs() < 1e-3,
+        "{}",
+        angle(&again, 2)
+    );
+}

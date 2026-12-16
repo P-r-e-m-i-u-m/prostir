@@ -860,6 +860,7 @@ mod tests {
             places: Vec::new(),
             frame: None,
             rows: Vec::new(),
+            bends: Vec::new(),
             extra: Vec::new(),
             tails: std::collections::BTreeMap::new(),
         });
@@ -876,6 +877,7 @@ mod tests {
             [(three, place)],
             &std::collections::BTreeMap::new(),
             ((glam::Vec3::ZERO, 0.0), layout::RADIUS, 0.0),
+            &std::collections::BTreeMap::new(),
             false,
         );
         saver.save(File::Desk, |out| desk.write_text(out));
@@ -1089,11 +1091,11 @@ mod tests {
         let three = "0123456789abcdef:3 -0.6 1.6 -1.2 0 0 0 1 0.77 2560x1440\n";
         // In the middle of the files, and at the end.
         let desk = format!(
-            "format 2\ncenter 0 1.6 0 0.25\nbend 0123456789abcdef:3 1.2\nradius 1.3\n{three}curve 2\n"
+            "format 2\ncenter 0 1.6 0 0.25\nroll 0123456789abcdef:3 1.2\nradius 1.3\n{three}curve 2\n"
         );
         let keyboard = "format 2\nhand 1\nkeyboard 0 0.8 -0.4 -0.6 0 0 0.8 0.42\ndock 2\n";
         let profiles = "format 2\n\n[0]\nname A\nlens 2\nmonitors *2560x1440\n\
-                        \n[1]\nmonitors *1920x1080\nbend 7\nbend 8\n";
+                        \n[1]\nmonitors *1920x1080\nroll 7\nroll 8\n";
         let settings = "mic off\nlens 2\ncinema-screen 3\ntab 2\nfuture-key a b c\n";
         std::fs::write(dir.join(File::Desk.name()), &desk).unwrap();
         std::fs::write(dir.join(File::Keyboard.name()), keyboard).unwrap();
@@ -1101,7 +1103,7 @@ mod tests {
         std::fs::write(dir.join(File::Settings.name()), settings).unwrap();
         let (loaded, mut saver) = start_after(&dir, Duration::ZERO);
         assert_eq!(loaded.profiles[0].extra, ["lens 2"]);
-        assert_eq!(loaded.profiles[1].extra, ["bend 7", "bend 8"]);
+        assert_eq!(loaded.profiles[1].extra, ["roll 7", "roll 8"]);
         assert!(!loaded.settings.mic && loaded.settings.last_tab == 2);
         // The app writes what it has, twice (the kept lines are not added up).
         for _ in 0..2 {
@@ -1120,7 +1122,7 @@ mod tests {
             read(&dir, File::Desk),
             format!(
                 "format 2\ncenter 0 1.6 0 0.25\nradius 1.3\ntilt 0\n{three}\
-                 bend 0123456789abcdef:3 1.2\ncurve 2\n"
+                 roll 0123456789abcdef:3 1.2\ncurve 2\n"
             )
         );
         assert_eq!(
@@ -1130,7 +1132,7 @@ mod tests {
         assert_eq!(
             read(&dir, File::Profiles),
             "format 2\n\n[0]\nname A\nmonitors *2560x1440\nlens 2\n\
-             \n[1]\nmonitors *1920x1080\nbend 7\nbend 8\n"
+             \n[1]\nmonitors *1920x1080\nroll 7\nroll 8\n"
         );
         let settings = read(&dir, File::Settings);
         assert!(
@@ -1173,6 +1175,7 @@ mod tests {
                     places: Vec::new(),
                     frame: None,
                     rows: Vec::new(),
+                    bends: Vec::new(),
                     extra: if i % 7 == 6 {
                         vec![format!("lens {i}")]
                     } else {
@@ -1246,9 +1249,13 @@ mod tests {
         let sizes = std::collections::BTreeMap::from([(three, (2560, 1440))]);
         let around = loaded.desk.arrangement().center.unwrap();
         let mut save_all = |loaded: &mut Loaded, place: Placement, keyboard_at: &Placement| {
-            loaded
-                .desk
-                .keep([(three, place)], &sizes, (around, 1.3, 0.0), false);
+            loaded.desk.keep(
+                [(three, place)],
+                &sizes,
+                (around, 1.3, 0.0),
+                &std::collections::BTreeMap::new(),
+                false,
+            );
             saver.save(File::Desk, |out| loaded.desk.write_text(out));
             saver.save(File::Keyboard, |out| {
                 layout::write_keyboard(out, keyboard_at);
@@ -1347,7 +1354,7 @@ mod tests {
         let dir = folder("sections");
         let text = "format 2\nfirst 1\n\n[0]\nmonitors *2560x1440\n\
                     \n[x]\nlens 3\n\n[1]\nmonitors *1x1\nmonitors *2x2\n\
-                    \n[2]\nmonitors *1920x1080\nbend 4\n";
+                    \n[2]\nmonitors *1920x1080\nroll 4\n";
         std::fs::write(dir.join(File::Profiles.name()), text).unwrap();
         let (mut loaded, mut saver) = start_after(&dir, Duration::ZERO);
         assert_eq!(loaded.profiles.len(), 2);
@@ -1360,7 +1367,7 @@ mod tests {
         assert_eq!(
             first,
             format!(
-                "format 2\nfirst 1\n\n[0]\nmonitors *2560x1440\n\n[1]\nmonitors *1920x1080\nbend 4\n{whole}"
+                "format 2\nfirst 1\n\n[0]\nmonitors *2560x1440\n\n[1]\nmonitors *1920x1080\nroll 4\n{whole}"
             )
         );
         // The first profile deleted: the other is `[0]` now, the rest as it was.
@@ -1371,7 +1378,7 @@ mod tests {
         assert!(saver.flush(Duration::from_secs(10)));
         assert_eq!(
             read(&dir, File::Profiles),
-            format!("format 2\nfirst 1\n\n[0]\nmonitors *1920x1080\nbend 4\n{whole}")
+            format!("format 2\nfirst 1\n\n[0]\nmonitors *1920x1080\nroll 4\n{whole}")
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

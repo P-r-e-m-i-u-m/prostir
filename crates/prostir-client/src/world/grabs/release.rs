@@ -51,15 +51,17 @@ impl World {
         stuck
     }
 
-    /// The curve was turned on or off, or the cylinder it is drawn on changed: the bow
-    /// behind each chord may now go into a monitor that stood clear of it, and a chord
-    /// into one its arc missed. Or displays came, curved, that may have been laid out
-    /// flat (or before this was checked). Each pair of the monitors and the PC's own
+    /// The curve was turned on or off, the cylinder it is drawn on changed, or monitors
+    /// were bent other than by a hand (the menu, a profile, a preset): a curved
+    /// monitor's edges come in and towards the eye, and may now go into one that stood
+    /// clear of them, and a flat one's into what its curve missed. Or displays came,
+    /// curved, that may have been laid out flat (or before this was checked). Each pair
+    /// of the monitors and the PC's own
     /// displays that cuts into each other as drawn is put apart once, as after a resize
     /// (see [`World::put_apart`]): the narrower one (of two as wide, the later) makes
     /// room, as little as it takes, no deeper into anything as seen than it was. Window
     /// panels are not among them, as they are not in a resize: flat, they float nearer
-    /// than the monitors, and a bow goes away from them, behind its chord.
+    /// than the monitors.
     pub(in super::super) fn apart_as_curved(&mut self, s: &Settings) {
         let eye = self.center.0;
         let shown: Vec<(DisplayKey, Placement, f32)> = self
