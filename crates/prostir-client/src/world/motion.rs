@@ -112,8 +112,10 @@ impl World {
     pub fn reset_arrangement(&mut self, s: &Settings, (head, forward): (Vec3, Vec3), now: Instant) {
         let flat = Vec3::new(forward.x, 0.0, forward.z).normalize_or(-Vec3::Z);
         self.center = (head, m::atan2(-flat.x, -flat.z));
-        // Reset is what the menu's curve says, each monitor too.
+        // Reset is what the menu's curve says, each monitor too, laid out anew: nothing
+        // is fitted from how it stood.
         self.clear_bends();
+        self.before_curve.clear();
         self.preset_chosen(s, now);
     }
 

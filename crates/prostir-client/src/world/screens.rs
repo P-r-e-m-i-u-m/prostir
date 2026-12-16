@@ -164,7 +164,7 @@ impl World {
             layout::Cleared::Least(t, depths) => {
                 // Just after the curves changed: the monitors in the way bend no further
                 // than leaves the displays room, and they are cleared again.
-                if let Some((fit, before)) = self.curve_from.take() {
+                if let Some(from) = self.curve_from.take() {
                     // The monitors in the way and the whole group, which curves too.
                     let ids: Vec<DisplayKey> = depths
                         .iter()
@@ -177,32 +177,13 @@ impl World {
                             && w.pc_cleared(s)
                                 .is_none_or(|c| !matches!(c.0, layout::Cleared::Least(..)))
                     };
-                    let mut fitted = self.fit_many(s, &ids, fit, &room);
-                    if fitted == Fitted::NoStart && !before.is_empty() {
-                        // The others' room-making left no shape to start from: undone
-                        // for this change, and fitted from the layout before it.
-                        let after: Vec<(DisplayKey, Placement)> =
-                            self.placements.iter().map(|(k, p)| (*k, *p)).collect();
-                        self.placements.extend(before);
-                        let bends = self.bends.clone();
-                        self.fit_bends(s, fit);
-                        let all: Vec<DisplayKey> = self.sizes.iter().map(|m| m.0).collect();
-                        if self.fit_many(s, &ids, fit, &room) != Fitted::NoStart
-                            && !self.cuts_any(s, &all)
-                        {
-                            fitted = Fitted::Bent;
-                        } else {
-                            self.placements.extend(after);
-                            self.bends = bends;
-                            // Even flat as it stood before, a monitor hides a PC screen
-                            // that shows: no bend clears it, so it gets smaller, as far
-                            // as it takes, as one resized by hand does.
-                            if self.smaller_for_pc(s, &depths) {
-                                fitted = Fitted::Bent;
-                            }
-                        }
-                    }
-                    if fitted == Fitted::Bent {
+                    let changed = match self.fit_many(s, &ids, (from.fit, &from.before), &room) {
+                        Fitted::Bent => true,
+                        // The others' room-making left no shape to start from.
+                        Fitted::NoStart => self.curve_fallback(s, &from, &ids, &room),
+                        Fitted::Nothing => false,
+                    };
+                    if changed {
                         self.save_layout();
                         return self.clear_pc_group(s);
                     }
@@ -391,11 +372,9 @@ impl World {
     /// Another curve was chosen: flat, the PC's own displays hang tilted, curved they
     /// continue the cylinder.
     pub fn curve_chosen(&mut self, s: &Settings) {
-        // As it stood on the curve before (the first change since it was put apart),
-        // for a fit with nothing else to start from (see `World::settle`).
-        if self.before_curve.is_empty() {
-            self.before_curve = self.placements.iter().map(|(k, p)| (*k, *p)).collect();
-        }
+        // As it stood and was drawn before (the first choice since the curves were put
+        // apart), for the fit (see `World::fit_many`).
+        self.remember_curve();
         if !self.cinema {
             self.place_physical(s);
         }

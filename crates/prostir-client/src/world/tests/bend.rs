@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::settings::Curve;
+use crate::world::grabs::{CurveFrom, Fit, Fitted};
 use prostir_layout::space::{Bend, MOST_ARC};
 
 /// The set of monitor `n` bent with `drag` from where it stands to curvature `k`, over
@@ -418,4 +419,224 @@ fn a_row_stays_glued_after_a_bend() {
             assert!(cutting(&sim).is_empty(), "{curve:?} {to}");
         }
     }
+}
+
+// ---- A curve chosen in the menu where there is no room (`World::fit_many`) ----
+
+/// Monitor 3, turned square to 1 and small, through the plane of 1's right edge, 1 cm
+/// in from it: flat, 1 cuts into it; bent round `angle`, 1's edges come in and
+/// towards the eye and clear it.
+fn through_the_edge(sim: &mut Sim, angle: f32) -> Placement {
+    let one = sim.place(k(1));
+    let at =
+        one.position + one.rotation * Vec3::X * (one.width / 2.0 - 0.01) - one.normal() * 0.045;
+    let three = Placement {
+        position: at,
+        rotation: one.rotation * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+        width: 0.1,
+    };
+    sim.world.placements.insert(k(3), three);
+    let own = sim.world.bends.get(&k(1)).copied();
+    sim.world.bends.insert(k(1), angle);
+    assert!(cutting(&sim).is_empty(), "clear of 1 bent round {angle}");
+    sim.world.bends.insert(k(1), 0.0);
+    assert!(!cutting(&sim).is_empty(), "flat, 1 cuts into it");
+    match own {
+        Some(a) => sim.world.bends.insert(k(1), a),
+        None => sim.world.bends.remove(&k(1)),
+    };
+    three
+}
+
+/// The others not moved (as where they have no room): the curve chosen in the menu,
+/// and the monitors fitted as `World::settle` does.
+fn choose(sim: &mut Sim, curve: Curve) {
+    let was = sim.world.curved_for;
+    sim.s.curve = curve;
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    let before = std::mem::take(&mut sim.world.before_curve);
+    sim.world.fit_bends(&sim.s, Fit::Menu(was), &before);
+}
+
+/// "Strong" to "Flat" with no room for 1 flat: 1 stays bent as far as fits, cutting
+/// into nothing, its own (the menu says "Custom"), and no size changes.
+#[test]
+fn a_curve_from_the_menu_stops_where_there_is_no_room() {
+    let mut sim = curved_desk((Curve::Strong, false));
+    let strong = angle(&sim, 1);
+    through_the_edge(&mut sim, strong);
+    let widths: Vec<f32> = (1..=3).map(|n| sim.place(k(n)).width).collect();
+    choose(&mut sim, Curve::Flat);
+    assert!(cutting(&sim).is_empty());
+    let bent = angle(&sim, 1);
+    assert!(bent > 0.0 && bent < strong, "{bent} of {strong}");
+    assert!(sim.world.has_own_bends(), "the menu says Custom");
+    let now: Vec<f32> = (1..=3).map(|n| sim.place(k(n)).width).collect();
+    assert_eq!(now, widths, "no size changes");
+}
+
+/// Bent by hand on a flat menu, and "Flat" chosen again with no room for 1 flat: it
+/// keeps the largest clean bend between its own angle and flat (not flat, cutting).
+#[test]
+fn chosen_over_a_bend_by_hand_it_keeps_the_largest_clean_one() {
+    let mut sim = Sim::at_desk();
+    sim.s.magnet = false;
+    bend(&mut sim, 1, Drag::One, 1.5);
+    let own = angle(&sim, 1);
+    through_the_edge(&mut sim, own);
+    choose(&mut sim, Curve::Flat);
+    assert!(cutting(&sim).is_empty());
+    let bent = angle(&sim, 1);
+    assert!(bent > 0.0 && bent <= own, "{bent} of {own}");
+}
+
+/// The others' room-making left no shape to start from: the fit starts again from
+/// the layout as it stood when the curve was chosen. Where that has no room either,
+/// everything goes back as it stood and was drawn, each keeping its shape as its own,
+/// and no size changes; only a monitor that then hides a PC screen that shows gets
+/// smaller.
+#[test]
+fn with_nothing_to_start_from_the_fit_goes_back_to_before_the_change() {
+    let mut sim = Sim::at_desk();
+    sim.s.magnet = false;
+    bend(&mut sim, 1, Drag::One, 1.5);
+    let own = angle(&sim, 1);
+    let three = through_the_edge(&mut sim, own);
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    let from = CurveFrom {
+        fit: Fit::Menu(sim.world.curved_for),
+        before: std::mem::take(&mut sim.world.before_curve),
+        bends: sim.world.bends.clone(),
+    };
+    // As if made to room: 3 moved behind 1's middle, where even 1 bent as it was
+    // cuts it.
+    let one = sim.place(k(1));
+    let moved = Placement {
+        position: one.position - one.normal() * 0.045,
+        ..three
+    };
+    sim.world.placements.insert(k(3), moved);
+    let ids = [k(1)];
+    let settings = sim.s.clone();
+    let all = [k(1), k(2), k(3)];
+    let room = |w: &mut World| !w.cuts_any(&settings, &all);
+    let fit = sim
+        .world
+        .fit_many(&sim.s, &ids, (from.fit, &from.before), &room);
+    assert_eq!(fit, Fitted::NoStart);
+    assert!(sim.world.curve_fallback(&sim.s, &from, &ids, &room));
+    assert!(near(&sim.place(k(3)), &three), "3 where it stood");
+    assert!(cutting(&sim).is_empty());
+    let bent = angle(&sim, 1);
+    assert!(bent > 0.0 && bent <= own, "{bent} of {own}");
+
+    // No room at all: back as it stood, no smaller.
+    sim.world.placements.insert(k(3), moved);
+    let widths: Vec<f32> = (1..=3).map(|n| sim.place(k(n)).width).collect();
+    assert!(sim.world.curve_fallback(&sim.s, &from, &ids, &|_| false));
+    assert!(near(&sim.place(k(3)), &three));
+    assert!((angle(&sim, 1) - own).abs() < 1e-5, "drawn as it was");
+    assert!(sim.world.has_own_bends(), "the menu says Custom");
+    let now: Vec<f32> = (1..=3).map(|n| sim.place(k(n)).width).collect();
+    assert_eq!(now, widths, "no PC screen hidden: nothing smaller");
+}
+
+/// "Gentle" chosen with no room, and monitor 1 stands right in front of a PC screen
+/// that shows, as it did before the change: only then it gets smaller.
+#[test]
+fn only_a_monitor_hiding_a_pc_screen_gets_smaller() {
+    let (mut sim, _) = with_three_pc_displays();
+    assert!(sim.world.hiding_pc_screens(&sim.s).is_empty());
+    let screen = sim.place(k(101));
+    let was = sim.place(k(1));
+    let width = was.width;
+    let in_front = Placement {
+        position: screen.position + screen.normal() * 0.25,
+        rotation: screen.rotation,
+        width,
+    };
+
+    // Clear before the change, in front only after the others moved: it goes back
+    // where it stood, no smaller.
+    sim.s.curve = Curve::Gentle;
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    let from = CurveFrom {
+        fit: Fit::Menu(sim.world.curved_for),
+        before: std::mem::take(&mut sim.world.before_curve),
+        bends: sim.world.bends.clone(),
+    };
+    sim.world.placements.insert(k(1), in_front);
+    assert!(sim.world.curve_fallback(&sim.s, &from, &[k(1)], &|_| false));
+    assert!(
+        near(&sim.place(k(1)), &was),
+        "back where it stood, as large"
+    );
+
+    // In front of it before the change too: now it gets smaller.
+    sim.s.curve = Curve::Flat;
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    sim.world.before_curve.clear();
+    sim.world.placements.insert(k(1), in_front);
+    // 2 out of its way, high up.
+    let two = sim.place(k(2));
+    let up = Placement {
+        position: two.position + Vec3::Y * 1.5,
+        ..two
+    };
+    sim.world.placements.insert(k(2), up);
+    assert!(!sim.world.hiding_pc_screens(&sim.s).is_empty());
+    assert_eq!(cutting(&sim), [], "clear of the others");
+    sim.s.curve = Curve::Gentle;
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    let from = CurveFrom {
+        fit: Fit::Menu(sim.world.curved_for),
+        before: std::mem::take(&mut sim.world.before_curve),
+        bends: sim.world.bends.clone(),
+    };
+    assert!(sim.world.curve_fallback(&sim.s, &from, &[k(1)], &|_| false));
+    assert!(sim.place(k(1)).width < width, "smaller");
+    for n in [2, 3] {
+        assert_eq!(
+            sim.place(k(n)).width,
+            from.before
+                .iter()
+                .find(|b| b.0 == k(n))
+                .map_or(0.0, |b| b.1.width)
+        );
+    }
+}
+
+/// A curve chosen while a hand holds monitor 3: its place is not kept, and the
+/// fallback leaves it where the hand has it; a display gone in between does not come
+/// back.
+#[test]
+fn the_fallback_leaves_the_held_and_the_gone_alone() {
+    let mut sim = Sim::at_desk();
+    bend(&mut sim, 1, Drag::One, 1.0);
+    sim.world
+        .hold_any(Thing::Display(k(3)), &sim.s)
+        .expect("taken");
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    let before = std::mem::take(&mut sim.world.before_curve);
+    assert!(
+        before.iter().all(|b| b.0 != k(3)),
+        "the held one is not kept"
+    );
+    assert!(before.iter().any(|b| b.0 == k(2)));
+    let from = CurveFrom {
+        fit: Fit::Menu(sim.world.curved_for),
+        before,
+        bends: sim.world.bends.clone(),
+    };
+    let held = sim.place(k(3));
+    sim.world.placements.remove(&k(2));
+    sim.world.curve_fallback(&sim.s, &from, &[k(1)], &|_| false);
+    assert!(!sim.world.placements.contains_key(&k(2)), "gone stays gone");
+    assert!(near(&sim.place(k(3)), &held), "where the hand has it");
 }

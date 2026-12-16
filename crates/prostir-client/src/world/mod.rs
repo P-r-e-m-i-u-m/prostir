@@ -543,15 +543,17 @@ pub struct World {
     /// and the displays they were then (see [`World::apart_as_curved`]).
     curved_for: Option<f32>,
     curved_among: Vec<DisplayKey>,
-    /// The curves changed so (see `grabs::Fit`) and the PC's displays are still to be
-    /// cleared of the monitors: those that leave them no room keep the largest bend
+    /// The curves changed (see `grabs::CurveFrom`) and the PC's displays are still to
+    /// be cleared of the monitors: those that leave them no room keep the largest bend
     /// that does (see [`World::fit_many`]).
-    /// With a change of the menu's curve, where each display stood before it, for
-    /// when the fit has nothing to start from once the others made room.
-    curve_from: Option<(grabs::Fit, Vec<(DisplayKey, Placement)>)>,
-    /// Where each display stood when another curve was chosen in the menu, before the
-    /// PC's displays were laid out again for it: what `curve_from` keeps.
-    before_curve: Vec<(DisplayKey, Placement)>,
+    curve_from: Option<grabs::CurveFrom>,
+    /// Where each display stood and what it was drawn round when a curve was chosen
+    /// in the menu, before its own bends were cleared and the PC's displays laid out
+    /// again for it (see [`World::remember_curve`]).
+    before_curve: Vec<grabs::Before>,
+    /// Displays the others make room round as if a hand held them (see
+    /// [`World::smaller_for_pc`]); none but while that runs.
+    pinned: Vec<DisplayKey>,
     /// The bends of monitors changed other than by a hand (the menu, a profile): they
     /// are put apart as drawn once nothing is held.
     recurve: bool,
@@ -693,6 +695,7 @@ impl World {
             curved_for: None,
             curve_from: None,
             before_curve: Vec::new(),
+            pinned: Vec::new(),
             curved_among: Vec::new(),
             recurve: false,
             pc_base: Vec::new(),

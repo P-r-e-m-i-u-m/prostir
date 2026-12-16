@@ -411,6 +411,9 @@ impl World {
     /// arrangement reset): none keeps its own angle, and what comes to cut into another
     /// is put apart once nothing is held. A bend on ends.
     pub fn clear_bends(&mut self) {
+        // As each stood and was drawn, for the fit of the curve chosen (see
+        // `World::fit_many`).
+        self.remember_curve();
         if self.bending.take().is_some() {
             self.bent.clear();
             self.apart.end();

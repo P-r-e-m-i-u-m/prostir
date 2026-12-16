@@ -409,9 +409,11 @@
   curve.
 - Curved monitors meet edge to edge as you see them: the magnet and a glued row go by
   the edges as drawn, and a row bent with the magnet on stays glued. A curve chosen
-  in the menu where a monitor has no room bends that monitor only as far as fits, its
-  size unchanged, and the menu then says "Custom". Only a monitor that hides a PC
-  screen even flat gets smaller, as far as it takes.
+  in the menu where a monitor has no room bends that monitor only as far as fits,
+  starting from the shape it had (its own bend too), its size unchanged, and the menu
+  then says "Custom". Where even that leaves no room for the PC screens, the monitors
+  go back where they were, in the shape they had; only one that there hides a PC
+  screen gets smaller, as far as it takes.
 - "Drag: Locked" on the Monitors page, `prostir ctl lock on|off` (the D-Bus `Lock` and
   the MCP `lock`) keep the monitors where they are: no hand or controller moves one, a
   monitor in a hand is let go, and the headset says so. The menu and the keyboard window

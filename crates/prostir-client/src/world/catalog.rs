@@ -4,7 +4,7 @@
 //! These are methods of [`World`]. The fields they work on are in `World` itself, in
 //! the parent module.
 
-use super::grabs::Fit;
+use super::grabs::{CurveFrom, Fit};
 use crate::ids::{DisplayKey, PcId, Thing};
 use crate::layout::{DeskMap, Desktop, PixelSize};
 use crate::persist::File;
@@ -630,21 +630,19 @@ impl World {
                 .eq(self.curved_among.iter().copied());
         if still && (curve != self.curved_for || others || self.recurve) {
             let was = self.curved_for;
-            let menu = curve != was;
+            // Another curve, or one chosen again in the menu over monitors bent by hand.
+            let chosen = curve != was || !self.before_curve.is_empty();
+            let bends = self.bends.clone();
             self.curved_for = curve;
             self.recurve = false;
             self.curved_among = self.sizes.iter().map(|m| m.0).collect();
-            let before = if menu {
-                std::mem::take(&mut self.before_curve)
-            } else {
-                Vec::new()
-            };
+            let before = std::mem::take(&mut self.before_curve);
             self.apart_as_curved(s);
             // Where the others could not make room, the monitor bends no further than
             // fits, as a hand bend stops (`design/headset-controls.md`).
-            let fit = if menu { Fit::Menu(was) } else { Fit::Flat };
-            self.fit_bends(s, fit);
-            self.curve_from = Some((fit, before));
+            let fit = if chosen { Fit::Menu(was) } else { Fit::Flat };
+            self.fit_bends(s, fit, &before);
+            self.curve_from = Some(CurveFrom { fit, before, bends });
             self.pc_clear_due = true;
         }
         if still && curve == self.curved_for {

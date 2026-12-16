@@ -155,6 +155,8 @@ impl World {
                     } else if let Some(i) = self.held_by_other(k, slot) {
                         let sized = self.resizes_in(i);
                         Role::Held { sized }
+                    } else if self.pinned.contains(&k) {
+                        Role::Held { sized: false }
                     } else {
                         Role::Free
                     }
@@ -317,6 +319,9 @@ impl World {
             .filter(|d| self.streams(d.0) && !depths.iter().any(|o| o.0 == d.1))
             .collect();
         pairs.sort_unstable_by(|a, b| b.2.total_cmp(&a.2));
+        // The PC screens stay where they are, as if held: it is the monitor that gets
+        // smaller, not they that go.
+        self.pinned = pairs.iter().map(|p| p.0).collect();
         let mut smaller = false;
         for &&(pc, mine, ..) in &pairs {
             let Some(at) = self.placements.get(&mine).copied() else {
@@ -331,6 +336,7 @@ impl World {
                 .get(&mine)
                 .is_some_and(|p| p.width < at.width);
         }
+        self.pinned.clear();
         smaller
     }
 
