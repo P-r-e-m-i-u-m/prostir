@@ -438,9 +438,9 @@ fn through_the_edge(sim: &mut Sim, angle: f32) -> Placement {
     sim.world.placements.insert(k(3), three);
     let own = sim.world.bends.get(&k(1)).copied();
     sim.world.bends.insert(k(1), angle);
-    assert!(cutting(&sim).is_empty(), "clear of 1 bent round {angle}");
+    assert!(cutting(sim).is_empty(), "clear of 1 bent round {angle}");
     sim.world.bends.insert(k(1), 0.0);
-    assert!(!cutting(&sim).is_empty(), "flat, 1 cuts into it");
+    assert!(!cutting(sim).is_empty(), "flat, 1 cuts into it");
     match own {
         Some(a) => sim.world.bends.insert(k(1), a),
         None => sim.world.bends.remove(&k(1)),
@@ -519,7 +519,7 @@ fn with_nothing_to_start_from_the_fit_goes_back_to_before_the_change() {
     };
     sim.world.placements.insert(k(3), moved);
     let ids = [k(1)];
-    let settings = sim.s.clone();
+    let settings = sim.s;
     let all = [k(1), k(2), k(3)];
     let room = |w: &mut World| !w.cuts_any(&settings, &all);
     let fit = sim
