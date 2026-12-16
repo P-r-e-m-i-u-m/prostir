@@ -112,8 +112,13 @@ fn flat_again_and_as_far_as_it_goes() {
     assert!((k0 * sim.place(k(2)).width - gentle).abs() < 1e-5, "{k0}");
     sim.world.bend_end();
     assert!(!sim.world.has_own_bends(), "nothing changed");
-    bend(&mut sim, 2, Drag::One, 0.0);
-    assert_eq!(angle(&sim, 2), 0.0, "flat on a curved menu");
+    let width = sim.place(k(2)).width;
+    bend(&mut sim, 2, Drag::One, 3.9f32.to_radians() / width);
+    assert_eq!(
+        angle(&sim, 2),
+        0.0,
+        "less than 4 degrees is flat, on a curved menu"
+    );
     assert_eq!(sim.world.curve_of(k(2), &sim.s), None);
     assert!(sim.world.has_own_bends());
 
@@ -257,4 +262,42 @@ fn own_bends_come_back() {
         "{}",
         angle(&again, 2)
     );
+}
+
+/// A profile keeps each monitor's own angle by its number among the profile's
+/// monitors, and a switch to it gives the angle to the monitor that takes that place.
+#[test]
+fn a_profile_keeps_own_bends() {
+    let mut sim = Sim::at_desk();
+    bend(&mut sim, 2, Drag::One, 1.0);
+    let own = angle(&sim, 2);
+    let order: Vec<DisplayKey> = sim.world.monitors().iter().map(|m| m.0).collect();
+    let at = order.iter().position(|&m| m == k(2)).expect("listed");
+    let saved = sim.world.profile(Vec::new(), |_| 100);
+    assert_eq!(saved.bends.len(), 1);
+    assert_eq!(saved.bends[0].0, at);
+    sim.world.clear_bends();
+
+    sim.world.switch_to(Some((
+        PC,
+        ProfileSwitch {
+            frame: saved.frame,
+            rows: saved.rows,
+            bends: saved.bends,
+            ..ProfileSwitch::new(ReqId(3), saved.places)
+        },
+    )));
+    sim.world
+        .profile_made(vec![k(11), k(12), k(13)], &sim.s, sim.head.1, sim.now);
+    sim.list(vec![monitor(11, QHD), monitor(12, QHD), monitor(13, QHD)]);
+    for n in 11..=13 {
+        sim.stream(n, QHD);
+    }
+    sim.settled();
+    let new = [11, 12, 13][at];
+    assert!((angle(&sim, new) - own).abs() < 1e-3, "{}", angle(&sim, new));
+    assert!(sim.world.has_own_bends());
+    for n in [11, 12, 13].into_iter().filter(|&n| n != new) {
+        assert_eq!(sim.world.curve_of(k(n), &sim.s), None, "{n}");
+    }
 }

@@ -396,6 +396,17 @@
   monitor is the default. Settings of earlier versions keep their meaning (Locked and
   All together stay), and the rest become One monitor. Nothing ever cuts into another
   monitor, whichever you choose.
+- A curved monitor keeps the width of its picture: the picture lies on the arc, its
+  middle stays where it was, and its edges come in towards you, so bending one does not
+  stretch it or push its neighbours sideways (before, the curve was laid over the flat
+  width and the picture was wider than the monitor's place).
+- Each monitor can have its own curve, up to 120 degrees of arc, bent with the handle
+  on its right (the handles come in a later change). Drag says what bends with it: one
+  monitor, its row, or all of them on one circle. The others make room; where there is
+  none, the bend stops at the deepest one that fits. Less than 4 degrees is flat. Each
+  monitor's own curve is kept in `layout.txt` and in profiles (`bend` lines), and
+  choosing a curve in the menu, or "Reset", puts every monitor back on the menu's
+  curve.
 - "Drag: Locked" on the Monitors page, `prostir ctl lock on|off` (the D-Bus `Lock` and
   the MCP `lock`) keep the monitors where they are: no hand or controller moves one, a
   monitor in a hand is let go, and the headset says so. The menu and the keyboard window

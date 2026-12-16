@@ -10,7 +10,7 @@ use crate::layout;
 use crate::layout::{Begin, Placement, Role, Rule};
 use crate::settings::{Drag, Settings};
 use glam::Vec3;
-use prostir_layout::space::{FLATTEST_ARC, MOST_ARC};
+use prostir_layout::space::MOST_ARC;
 
 /// The handles of a set of monitors that moves as one (see [`World::handle_set`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,12 +48,16 @@ pub(in super::super) struct Bent {
     now: f32,
 }
 
+/// Less than this is bent flat: the hand need not find zero, and the hands tell it
+/// apart (a short buzz of the controller, in the hands' code).
+pub const SNAPS_FLAT: f32 = 4.0 * std::f32::consts::PI / 180.0;
+
 /// How far round a monitor `width` wide (along its arc) goes at curvature `k`: on a
-/// cylinder of radius 1 / `k`, but never past [`MOST_ARC`]; less than the flattest arc
+/// cylinder of radius 1 / `k`, but never past [`MOST_ARC`]; less than [`SNAPS_FLAT`]
 /// is flat.
 fn angle_at(width: f32, k: f32) -> f32 {
     let angle = width * k;
-    if angle < FLATTEST_ARC {
+    if angle < SNAPS_FLAT {
         0.0
     } else {
         angle.min(MOST_ARC)

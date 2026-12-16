@@ -9,5 +9,5 @@ mod hold;
 mod release;
 mod resize;
 
-pub use bend::HandleSet;
 pub(super) use bend::{Bending, Bent};
+pub use bend::{HandleSet, SNAPS_FLAT};

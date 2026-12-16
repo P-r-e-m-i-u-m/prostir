@@ -29,7 +29,7 @@ mod screens;
 #[cfg(test)]
 mod tests;
 
-pub use grabs::HandleSet;
+pub use grabs::{HandleSet, SNAPS_FLAT};
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
