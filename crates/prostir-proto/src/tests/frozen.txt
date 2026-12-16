@@ -8,6 +8,7 @@ d1f9d52a51be31c641c6421318ac74b0b907840bc84463774a523b4e4306d830  crates/prostir
 7186109b0a2ac2eebbe237f6ab4c28082593bfdafe7e3d24deeccd3b304914d8  crates/prostir-client/tests/samples/0.2.0/layout.txt
 6931f3532e337011ed6a3dab2426a1577b4bfea0b2c35e509dfbcad164107918  crates/prostir-client/tests/samples/0.2.0/profiles-bends.txt
 f50ec163221544473a2641279da8fd70893b054268e3a2f2339f69752c8c4104  crates/prostir-client/tests/samples/0.2.0/profiles.txt
+e5ca68d785da2531b006f49e6f6d7d3e6e071a51b020ef34d99e596939eb57b7  crates/prostir-client/tests/samples/0.2.0/settings-mouse-hand.txt
 ee85c855e21644c5c85ef19e5d82c2c3acc6b794bb9136866f2a24042b796efb  crates/prostir-client/tests/samples/0.2.0/settings.txt
 6da6b8a36772f964b0352074fdf080dee697d34bab217bda4910a875c1ccf9d8  crates/prostir-proto/src/handshake.rs: HELLO
 ef6e8bd64e665ae14f185fcb5b2c88b368cf1bddd89d51616241adee3c7e426a  crates/prostir-proto/src/link/kem.rs: ACCUMULATED

@@ -18,7 +18,9 @@ use crate::ids::{DisplayKey, PcId};
 use crate::lang::{Lang, Language};
 use crate::layout::{self, Desk, Placement};
 use crate::profiles::{self, Profile, ProfileFrame, Slots};
-use crate::settings::{Background, Curve, DateStyle, Drag, HandMode, Preset, Settings, Sky};
+use crate::settings::{
+    Background, Curve, DateStyle, Drag, HandMode, MouseHand, Preset, Settings, Sky,
+};
 
 const LAYOUT: &str = include_str!("../../tests/samples/0.2.0/layout.txt");
 const PROFILES: &str = include_str!("../../tests/samples/0.2.0/profiles.txt");
@@ -27,7 +29,10 @@ const PROFILES: &str = include_str!("../../tests/samples/0.2.0/profiles.txt");
 const LAYOUT_BENDS: &str = include_str!("../../tests/samples/0.2.0/layout-bends.txt");
 const PROFILES_BENDS: &str = include_str!("../../tests/samples/0.2.0/profiles-bends.txt");
 const KEYBOARD: &str = include_str!("../../tests/samples/0.2.0/keyboard.txt");
+/// `settings.txt` as it was before the key `mouse-hand`: frozen as it is, and still read
+/// (the key it lacks is both hands). The file a full state writes now is the next one.
 const SETTINGS: &str = include_str!("../../tests/samples/0.2.0/settings.txt");
+const SETTINGS_MOUSE_HAND: &str = include_str!("../../tests/samples/0.2.0/settings-mouse-hand.txt");
 
 /// A line of a newer version's, as the plan has it: a word this version does not know.
 const ROLL: &str = "roll 0123456789abcdef:3 1.2";
@@ -156,7 +161,8 @@ fn keyboard() -> Placement {
     place([0.0, 0.8, -0.4], [-0.6, 0.0, 0.0, 0.8], 0.42)
 }
 
-/// What `settings.txt` was written from: every setting, none of them the usual one.
+/// What `settings-mouse-hand.txt` was written from: every setting, none of them the usual
+/// one. Without the mouse hand it is what `settings.txt` was written from.
 fn settings() -> Settings {
     Settings {
         preset: Preset::Wall,
@@ -181,6 +187,7 @@ fn settings() -> Settings {
         gaze_mouse: true,
         large_menu: true,
         left_handed: true,
+        mouse_hand: MouseHand::Left,
         battery_saver: true,
         notifications: true,
         no_limits: true,
@@ -229,7 +236,7 @@ const SAMPLES: [(File, &str); 6] = [
     (File::Profiles, PROFILES),
     (File::Profiles, PROFILES_BENDS),
     (File::Keyboard, KEYBOARD),
-    (File::Settings, SETTINGS),
+    (File::Settings, SETTINGS_MOUSE_HAND),
 ];
 
 /// Each sample is read whole: into the values written here, with no line passed over
@@ -265,7 +272,7 @@ fn the_samples_of_0_2_0_are_read_whole() {
     assert!(skipped.is_empty() && skipped.kept.is_empty(), "{skipped:?}");
     assert_eq!(read, Some(keyboard()));
 
-    let (read, kept) = Settings::read(SETTINGS);
+    let (read, kept) = Settings::read(SETTINGS_MOUSE_HAND);
     assert!(kept.is_empty(), "{kept:?}");
     assert_eq!(read, settings());
 
@@ -282,6 +289,33 @@ fn the_samples_of_0_2_0_are_read_whole() {
     assert_eq!(read, bent_profiles());
 }
 
+/// `settings.txt` of before the mouse hand has no such line, and is read whole all the
+/// same: every setting it has, and both hands for the one it has not. A start and a
+/// write add the line (the file is then the sample with it) and change nothing else.
+#[test]
+fn the_settings_sample_before_the_mouse_hand_reads_as_both() {
+    let (read, kept) = Settings::read(SETTINGS);
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(
+        read,
+        Settings {
+            mouse_hand: MouseHand::Both,
+            ..settings()
+        }
+    );
+    assert!(!SETTINGS.contains("mouse-hand"));
+    let with = SETTINGS.replacen("left-handed on\n", "left-handed on\nmouse-hand both\n", 1);
+    assert_eq!(
+        rewrite(File::Settings, SETTINGS).as_deref(),
+        Ok(with.as_str())
+    );
+    // The sample with the line differs from it by that line alone.
+    assert_eq!(
+        SETTINGS_MOUSE_HAND,
+        SETTINGS.replacen("left-handed on\n", "left-handed on\nmouse-hand left\n", 1)
+    );
+}
+
 /// The samples hold a line of every kind this version writes: what a full state
 /// writes is what is in the files, key for key.
 #[test]
@@ -296,7 +330,7 @@ fn the_samples_say_every_kind_of_line() {
     // Settings: every key `write_text` writes, each once.
     let mut written = String::new();
     Settings::default().write_text(&mut written);
-    assert_eq!(first_words(SETTINGS), first_words(&written));
+    assert_eq!(first_words(SETTINGS_MOUSE_HAND), first_words(&written));
     // Layout: the file's own words, and a place of a display for each.
     let words = first_words(&format!("{LAYOUT}{LAYOUT_BENDS}"));
     for word in ["center", "radius", "tilt", "cinema", "rows", "bend"] {
@@ -346,7 +380,7 @@ fn the_samples_are_what_0_2_0_writes() {
     text.clear();
     layout::write_keyboard(&mut text, &keyboard());
     assert_eq!(text, KEYBOARD);
-    assert_eq!(settings().to_text(), SETTINGS);
+    assert_eq!(settings().to_text(), SETTINGS_MOUSE_HAND);
     // And a start and a write change nothing in them.
     for (file, sample) in SAMPLES {
         assert_eq!(rewrite(file, sample).as_deref(), Ok(sample), "{file:?}");
@@ -399,10 +433,10 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
         );
     }
     // Settings.
-    let settings = SETTINGS.replacen("mic off\n", &format!("mic off\n{ROLL}\n"), 1);
+    let settings = SETTINGS_MOUSE_HAND.replacen("mic off\n", &format!("mic off\n{ROLL}\n"), 1);
     assert_eq!(
         rewrite(File::Settings, &settings).unwrap(),
-        at_the_end(SETTINGS)
+        at_the_end(SETTINGS_MOUSE_HAND)
     );
     // Profiles: in the middle of a section, and at the end of each: after the
     // profile's own lines, and in its own section.

@@ -506,6 +506,31 @@ fn the_way_a_hand_moves_monitors_is_chosen_and_kept() {
     assert_eq!((old.drag, old.locked), (Drag::All, false));
 }
 
+/// Which hand moves the mouse: both at first; a choice of the menu is kept in the
+/// settings, saved once, and read back; the palm menu's side is not touched by it.
+#[test]
+fn the_mouse_hand_is_chosen_and_kept() {
+    use crate::settings::MouseHand;
+    let mut sim = Sim::new();
+    sim.connect(&[1]);
+    assert_eq!(sim.m.settings().mouse_hand, MouseHand::Both);
+    sim.saves();
+    for (hand, word) in [
+        (MouseHand::Left, "left"),
+        (MouseHand::Right, "right"),
+        (MouseHand::Both, "both"),
+    ] {
+        sim.menu(Action::MouseHand(hand));
+        assert_eq!(sim.m.settings().mouse_hand, hand);
+        assert!(!sim.m.settings().left_handed);
+        assert_eq!(sim.saves(), [persist::File::Settings], "saved once");
+        let mut text = String::new();
+        sim.m.write_file(persist::File::Settings, &mut text);
+        assert!(text.contains(&format!("\nmouse-hand {word}\n")), "{text}");
+        assert_eq!(Settings::parse(&text).mouse_hand, hand);
+    }
+}
+
 /// Scenario 9: a hundred changes in a pass are one save of each file changed, said at
 /// the end of the pass, and nothing when nothing changed.
 #[test]

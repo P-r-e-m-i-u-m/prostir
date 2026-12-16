@@ -475,8 +475,8 @@ pub(super) fn build_welcome(l: &Texts, items: &mut Vec<Item>, x: f32, w: f32, mu
     }
 }
 
-/// The first-run page: how to reach the menu, move and line up monitors, and what
-/// happens when the headset comes off.
+/// The first-run page: how to reach the menu, move and line up monitors, which hand is the
+/// mouse, and what happens when the headset comes off.
 pub(super) fn build_intro(l: &Texts, items: &mut Vec<Item>, x: f32, w: f32) {
     let mut y = 160.0;
     items.push(text(x, y, 28.0, true, TEXT, l.t("headset-intro-title")));
@@ -484,18 +484,21 @@ pub(super) fn build_intro(l: &Texts, items: &mut Vec<Item>, x: f32, w: f32) {
     let tips = [
         ("headset-intro-menu", "headset-intro-menu-text"),
         ("headset-intro-move", "headset-intro-move-text"),
+        ("headset-intro-mouse", "headset-intro-mouse-text"),
         ("headset-intro-line-up", "headset-intro-line-up-text"),
         ("headset-intro-finger", "headset-intro-finger-text"),
         ("headset-intro-off", "headset-intro-off-text"),
     ];
+    // Six cards, and the error line under the button still has its room: the page
+    // is 960 high.
     for (title, tip) in tips {
-        y += 28.0;
-        items.push(Item::Box(rect(x, y, w, 96.0), CARD));
-        items.push(text(x + 24.0, y + 38.0, 23.0, true, TEXT, l.t(title)));
-        items.push(text(x + 24.0, y + 74.0, 20.0, false, MUTED, l.t(tip)));
-        y += 96.0;
+        y += 14.0;
+        items.push(Item::Box(rect(x, y, w, 84.0), CARD));
+        items.push(text(x + 24.0, y + 34.0, 23.0, true, TEXT, l.t(title)));
+        items.push(text(x + 24.0, y + 64.0, 20.0, false, MUTED, l.t(tip)));
+        y += 84.0;
     }
-    y += 36.0;
+    y += 30.0;
     items.push(button(
         rect(x, y, 280.0, 56.0),
         l.t("headset-intro-done"),

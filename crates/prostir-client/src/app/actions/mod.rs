@@ -112,6 +112,7 @@ impl Model {
             | Action::Notifications(_)
             | Action::BatterySaver(_)
             | Action::LeftHanded(_)
+            | Action::MouseHand(_)
             | Action::Hands(_)
             | Action::OpenMenu
             | Action::Close

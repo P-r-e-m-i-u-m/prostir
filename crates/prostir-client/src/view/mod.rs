@@ -177,6 +177,7 @@ pub fn build(m: &Model) -> UiState {
         panorama_available: caps.offers(Offer::Panorama),
         custom_available: headset.custom_panorama,
         curve_available: world.curve_supported(),
+        curve_own: world.has_own_bends(),
         keyboard_available: caps.offers(Offer::KeyboardWindow),
         keyboard_tracking: caps.keyboard_tracking,
         keyboard_follows: m.keyboard_follows(),

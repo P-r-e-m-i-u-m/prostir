@@ -74,6 +74,16 @@ fn variety() -> Vec<Variety> {
             s.settings.curve = Curve::Strong;
         }),
         ("no-curve", monitors, |s| s.curve_available = false),
+        ("curve-custom", monitors, |s| s.curve_own = true),
+        ("curve-custom-gentle", monitors, |s| {
+            s.settings.curve = Curve::Gentle;
+            s.curve_own = true;
+        }),
+        // Bends kept where the runtime cannot show them: the choice stands.
+        ("curve-custom-no-curve", monitors, |s| {
+            s.curve_own = true;
+            s.curve_available = false;
+        }),
         ("hands-hidden", controls, |s| {
             s.settings.hands = HandMode::Hidden;
         }),
@@ -93,6 +103,12 @@ fn variety() -> Vec<Variety> {
         ("mouse-can-move", controls, |s| s.can_move_mouse = true),
         ("large-menu", controls, |s| s.settings.large_menu = true),
         ("left-handed", controls, |s| s.settings.left_handed = true),
+        ("mouse-hand-left", controls, |s| {
+            s.settings.mouse_hand = MouseHand::Left;
+        }),
+        ("mouse-hand-right", controls, |s| {
+            s.settings.mouse_hand = MouseHand::Right;
+        }),
         ("no-menu-button", controls, |s| {
             s.settings.menu_button = false;
         }),

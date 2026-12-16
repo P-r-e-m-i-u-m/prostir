@@ -13,7 +13,7 @@ use crate::ids::DisplayKey;
 use crate::lang::{Language, Moment, Texts};
 use crate::note::Note;
 use crate::platform::store::{NoStore, Store as _};
-use crate::settings::{Background, Curve, Drag, HandMode, Preset, Settings, Sky};
+use crate::settings::{Background, Curve, Drag, HandMode, MouseHand, Preset, Settings, Sky};
 use crate::ui::draw::area::Canvas;
 use crate::ui::draw::item::{Item, Style};
 use crate::ui::draw::shapes::overlap;
@@ -216,6 +216,7 @@ pub(super) fn sample_state() -> UiState {
         panorama_available: true,
         custom_available: false,
         curve_available: true,
+        curve_own: false,
         keyboard_available: true,
         keyboard_tracking: false,
         keyboard_follows: false,
