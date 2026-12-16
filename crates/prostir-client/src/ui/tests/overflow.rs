@@ -74,7 +74,7 @@ pub(super) fn overflow_states_in(languages: Vec<Texts>) -> Vec<(String, UiState)
                 let mut custom = st.clone();
                 custom.confirm_remove = None;
                 custom.curve_own = true;
-                states.push((format!("{at}/curve-custom"), custom));
+                states.push((format!("{at}/asking-curve-custom"), custom));
             }
             // As many streams as the headset shows at once, and the monitor picked left
             // out for want of layers.

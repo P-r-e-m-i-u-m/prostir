@@ -10,7 +10,7 @@ page/uk/Monitors/scales-5-auto pixels=d822baaa7cd00688 items=a8dc982865c6e880
 page/uk/Monitors/scales-5-fixed pixels=1b13f03aa1029edd items=0da9a91d114e1754
 page/uk/Monitors/scales-3-auto pixels=231db8cbc8d1bf3f items=0b7f4c5638b077d2
 page/uk/Monitors/scales-3-fixed pixels=cafa26626d9787ba items=a0bbe7b402cccb25
-page/uk/Monitors/curve-custom pixels=fdf15c58e1a89b82 items=64b8a140078f998d
+page/uk/Monitors/asking-curve-custom pixels=fdf15c58e1a89b82 items=64b8a140078f998d
 page/uk/Monitors/headset-full pixels=f5772c7d6d001bee items=4b84682574b8f751
 page/uk/Monitors/five-paired pixels=7aab1c9a004c5272 items=5a578107b02fabfb
 page/uk/Monitors/six-monitors pixels=fc67bad0c1e236bb items=056df7f6ac7e1f94
@@ -85,7 +85,7 @@ page/en/Monitors/scales-5-auto pixels=e129b2a9a65a3380 items=028357dd6fd1416d
 page/en/Monitors/scales-5-fixed pixels=a8fabbdba600d1f8 items=c87c5b96f8f8e97e
 page/en/Monitors/scales-3-auto pixels=55a5caf57f7cd16e items=456a7ed75490ae1c
 page/en/Monitors/scales-3-fixed pixels=aca4d3b5485be34a items=893da448b234cf29
-page/en/Monitors/curve-custom pixels=445089cbd64a9ff1 items=06e3ad45d8bb1849
+page/en/Monitors/asking-curve-custom pixels=445089cbd64a9ff1 items=06e3ad45d8bb1849
 page/en/Monitors/headset-full pixels=4e33f0f8fc241cb5 items=19661a3dc420bf49
 page/en/Monitors/five-paired pixels=98712047fd6a3a22 items=89bd7feed44f5aca
 page/en/Monitors/six-monitors pixels=acf04bd49eb5bae6 items=b51d5afd974cb519
@@ -160,7 +160,7 @@ page/qps/Monitors/scales-5-auto pixels=54555d861a80ecef items=da38076e9367827b
 page/qps/Monitors/scales-5-fixed pixels=4a43e415d90f667d items=8cf089b6d1d857a4
 page/qps/Monitors/scales-3-auto pixels=37e8c9ddf5f8e290 items=273f36d4f6677273
 page/qps/Monitors/scales-3-fixed pixels=47284f7133639f77 items=3c11dc15275299ae
-page/qps/Monitors/curve-custom pixels=56523601b1262b4f items=2099031d9eb96cb0
+page/qps/Monitors/asking-curve-custom pixels=56523601b1262b4f items=2099031d9eb96cb0
 page/qps/Monitors/headset-full pixels=5260f000c9b33bd9 items=30740d04e745b235
 page/qps/Monitors/five-paired pixels=1de4fbd369e53890 items=982b2faabf1bef09
 page/qps/Monitors/six-monitors pixels=50d76d3c2d497e48 items=dc59943aa661d8b3
@@ -2405,7 +2405,7 @@ pointing/uk/Monitors/scales-5-auto hits=00c93bd33f421047
 pointing/uk/Monitors/scales-5-fixed hits=93647398c6a988ac
 pointing/uk/Monitors/scales-3-auto hits=0ed6e010887022e0
 pointing/uk/Monitors/scales-3-fixed hits=45254323fea0715e
-pointing/uk/Monitors/curve-custom hits=4fc7ee1678f8d527
+pointing/uk/Monitors/asking-curve-custom pointed=d99f9b1c17e0b87c hits=4fc7ee1678f8d527
 pointing/uk/Monitors/headset-full hits=08c39b065af2385b
 pointing/uk/Monitors/five-paired hits=232cc5460ab35fad
 pointing/uk/Monitors/six-monitors pointed=99da237b25f87509 hits=9bb4b2bc5e135e55
@@ -2480,7 +2480,7 @@ pointing/en/Monitors/scales-5-auto hits=d427397089c0fd15
 pointing/en/Monitors/scales-5-fixed hits=7f0a17339d04cca9
 pointing/en/Monitors/scales-3-auto hits=190d96b94ad53f48
 pointing/en/Monitors/scales-3-fixed hits=631633bdec8ab8e5
-pointing/en/Monitors/curve-custom hits=1909b6dea40cf0e1
+pointing/en/Monitors/asking-curve-custom hits=1909b6dea40cf0e1
 pointing/en/Monitors/headset-full hits=6de08a93f1033f63
 pointing/en/Monitors/five-paired hits=f23dd6f3c89c0b03
 pointing/en/Monitors/six-monitors hits=e4a0a6d386bb5858
