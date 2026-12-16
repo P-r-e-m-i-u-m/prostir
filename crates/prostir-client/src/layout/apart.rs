@@ -73,6 +73,10 @@ enum Ways {
 pub enum Role {
     /// Makes room.
     Free,
+    /// Makes room, but bent anew in the step: what it reaches into is looked at from
+    /// the start, as of one pushed so many times (1 or more) from the one resized. Of
+    /// two, the one further on gives way.
+    Bent(u32),
     /// Goes there: the one resized, and what goes along with it.
     Goes(Placement),
     /// In the other hand: stays there, whatever comes. `sized`: resized in that hand,
@@ -609,18 +613,22 @@ impl<K: Key> Apart<K> {
         for a in &mut self.parts {
             let role = role(a.id, &a.home);
             let to = match role {
-                Role::Free if begin == Begin::Now => a.now,
-                Role::Free => a.home,
+                Role::Free | Role::Bent(_) if begin == Begin::Now => a.now,
+                Role::Free | Role::Bent(_) => a.home,
                 Role::Goes(to) => to,
                 Role::Held { .. } => a.now,
             };
             a.put(to, eye);
             a.goes = matches!(role, Role::Goes(_));
             a.held = matches!(role, Role::Held { .. });
-            a.depth = if role == Role::Free { STANDS } else { 0 };
-            a.check = a.goes || role == Role::Held { sized: true };
+            a.depth = match role {
+                Role::Free => STANDS,
+                Role::Bent(depth) => depth.clamp(1, STANDS - 1),
+                _ => 0,
+            };
+            a.check = a.goes || matches!(role, Role::Bent(_) | Role::Held { sized: true });
             a.pushed = [0.0; 2];
-            pieces &= !(a.piece && role != Role::Free);
+            pieces &= !(a.piece && !matches!(role, Role::Free | Role::Bent(_)));
             holding |= a.held;
             let az = |p: &Placement| azimuth(self.frame.to_local(p.position).as_dvec3());
             a.turned = unwrap(az(&a.at) - az(&a.home), 0.0);

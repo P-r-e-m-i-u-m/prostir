@@ -30,6 +30,8 @@ pub(in super::super) struct Bending {
     anchor: DisplayKey,
     /// The curvature the set stands at (1 / metres; 0 flat): the last that fitted.
     k: f32,
+    /// One found not to fit, beyond `k` (as `grow` keeps a size).
+    full: Option<f32>,
     /// The radius of the menu's curve when the bend began: a monitor bent flat with a
     /// curved menu keeps its own angle of nothing, with a flat one follows the menu.
     menu: Option<f32>,
@@ -180,6 +182,7 @@ impl World {
         self.bending = Some(Bending {
             anchor,
             k,
+            full: None,
             menu: self.menu_radius(s),
             changed: false,
         });
@@ -190,9 +193,9 @@ impl World {
     /// The set being bent is asked to stand at curvature `k` (1 / metres, 0 flat): each
     /// of it round the angle its width goes round a cylinder of radius 1 / `k` (no more
     /// than 120 degrees, see [`angle_at`]), "All together" all on one cylinder. The
-    /// others make room as for a resize; where they cannot, half the way there, and
-    /// where not that either it stays as it is, so frame after frame it comes as near
-    /// as there is room for.
+    /// others make room as for a resize; where they cannot, it goes half the way to
+    /// what did not fit, frame after frame, so it comes as near to that as there is
+    /// room for. Two tries a frame at most.
     pub fn bend(&mut self, s: &Settings, k: f32) {
         let Some(mut b) = self.bending else {
             return;
@@ -201,13 +204,34 @@ impl World {
             return;
         }
         let k = k.max(0.0);
-        if k == b.k {
-            return;
+        // Known not to fit, on the way there.
+        let past = |full: f32| (full - b.k) * (k - full) >= 0.0 && full != b.k;
+        let mut tries = 2;
+        if !b.full.is_some_and(past) {
+            if k == b.k {
+                return;
+            }
+            tries -= 1;
+            if self.bend_to(s, k) {
+                (b.k, b.full, b.changed) = (k, None, true);
+                self.bending = Some(b);
+                return;
+            }
+            b.full = Some(k);
         }
-        for to in [k, (b.k + k) / 2.0] {
-            if self.bend_to(s, to) {
-                (b.k, b.changed) = (to, true);
+        for _ in 0..tries {
+            let Some(full) = b.full else {
                 break;
+            };
+            // Near enough: a hundredth of a degree on a metre-wide monitor.
+            if (full - b.k).abs() < 2e-4 {
+                break;
+            }
+            let half = (b.k + full) / 2.0;
+            if self.bend_to(s, half) {
+                (b.k, b.changed) = (half, true);
+            } else {
+                b.full = Some(half);
             }
         }
         self.bending = Some(b);
@@ -225,7 +249,7 @@ impl World {
         self.look_round(s, None);
         self.apart.allow(STEP_WORK);
         let anchor = self.bending.map(|b| b.anchor);
-        let fits = self.bend_step(anchor);
+        let fits = self.bend_step(anchor, &bent);
         for b in &mut bent {
             if fits {
                 b.now = self.bends.get(&b.id).copied().unwrap_or(b.now);
@@ -246,10 +270,10 @@ impl World {
     /// One step of `apart` for a bend: the `anchor` stays where it stands, curved anew,
     /// and the others make room, each within the bounds a hand keeps to (or no further
     /// out of them than at home), from where they stood when the bend began. The rest
-    /// of the set too: monitors round the eye meet at an angle, and as each one's edges
-    /// come towards the eye they would go into each other at the seams, so they open
-    /// a little. What a hand holds stays. Whether it fits; where not, nothing moves.
-    fn bend_step(&mut self, anchor: Option<DisplayKey>) -> bool {
+    /// of the `bent` set too, each bent anew: monitors round the eye meet at an angle,
+    /// and as each one's edges come towards the eye they would go into each other at
+    /// the seams, so they open a little. What a hand holds stays. Whether it fits; where not, nothing moves.
+    fn bend_step(&mut self, anchor: Option<DisplayKey>, bent: &[Bent]) -> bool {
         let mut apart = std::mem::take(&mut self.apart);
         let eye = self.center.0;
         let fits = apart.step(
@@ -259,6 +283,16 @@ impl World {
                 // deeper into it (as held, it could go as deep as it went last).
                 if Some(k) == anchor || self.held_by_other(k, None).is_some() {
                     Role::Goes(*home)
+                } else if bent.iter().any(|b| b.id == k) {
+                    // The nearer the anchor, the sooner: seams open away from it.
+                    let seen = |id| {
+                        let p = self.placements.get(&id)?;
+                        let to = anchor.and_then(|a| self.placements.get(&a))?;
+                        Some((p.position - eye).angle_between(to.position - eye))
+                    };
+                    let mine = seen(k).unwrap_or(0.0);
+                    let nearer = bent.iter().filter(|b| seen(b.id).is_some_and(|a| a < mine));
+                    Role::Bent(1 + nearer.count() as u32)
                 } else {
                     Role::Free
                 }
