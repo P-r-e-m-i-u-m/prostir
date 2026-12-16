@@ -8,7 +8,7 @@ use crate::persist::Kept;
 
 /// The keys of `settings.txt` this version reads, whatever the value: any other key is
 /// a newer version's, and its line is kept (see [`Settings::read`]).
-const KEYS: [&str; 29] = [
+const KEYS: [&str; 30] = [
     "preset",
     "curve",
     "focus",
@@ -30,6 +30,7 @@ const KEYS: [&str; 29] = [
     "gaze-mouse",
     "large-menu",
     "left-handed",
+    "mouse-hand",
     "battery-saver",
     "notifications",
     "no-limits",
@@ -69,6 +70,7 @@ fn value_is_known(key: &str, value: &str) -> bool {
         "hands" => matches!(value, "hidden" | "visible" | "on" | "control"),
         "date" => matches!(value, "like-menu" | "uk" | "en" | "numbers"),
         "drag" => Drag::from_word(value).is_some(),
+        "mouse-hand" => MouseHand::from_word(value).is_some(),
         "clock" => matches!(value, "12h" | "24h"),
         "intro" => matches!(value, "seen" | "new"),
         "language" => matches!(value, "like-pc" | "like-system") || Lang::new(value).is_some(),
@@ -188,6 +190,39 @@ impl Drag {
     }
 }
 
+/// Which hand controls the mouse (the menu's "Mouse hand"). The other hand does not
+/// move the cursor or click on a monitor's picture; it still takes handles, menus and
+/// the keyboard window, and touches monitors with a fingertip. The choice is
+/// independent of [`Settings::left_handed`], which is where the palm menu is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MouseHand {
+    Left,
+    Right,
+    /// Either, one at a time: the mouse passes to the other hand by clicking with it.
+    #[default]
+    Both,
+}
+
+impl MouseHand {
+    /// How `settings.txt` writes it.
+    fn word(self) -> &'static str {
+        match self {
+            MouseHand::Left => "left",
+            MouseHand::Right => "right",
+            MouseHand::Both => "both",
+        }
+    }
+
+    fn from_word(word: &str) -> Option<Self> {
+        match word {
+            "left" => Some(MouseHand::Left),
+            "right" => Some(MouseHand::Right),
+            "both" => Some(MouseHand::Both),
+            _ => None,
+        }
+    }
+}
+
 /// What tracked hands do in the headset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HandMode {
@@ -245,6 +280,8 @@ pub struct Settings {
     pub large_menu: bool,
     /// Left-handed: the wrist menu on the right wrist, touched with the left hand.
     pub left_handed: bool,
+    /// Which hand moves the mouse (see [`MouseHand`]).
+    pub mouse_hand: MouseHand,
     /// The headset display at 72 Hz instead of 90 (the video is 60 frames a second).
     pub battery_saver: bool,
     /// The PC's desktop notifications shown in the headset.
@@ -284,6 +321,7 @@ impl Default for Settings {
             gaze_mouse: false,
             large_menu: false,
             left_handed: false,
+            mouse_hand: MouseHand::Both,
             battery_saver: false,
             notifications: false,
             no_limits: false,
@@ -367,6 +405,9 @@ impl Settings {
                 Some(("gaze-mouse", v)) => s.gaze_mouse = v == "on",
                 Some(("large-menu", v)) => s.large_menu = v == "on",
                 Some(("left-handed", v)) => s.left_handed = v == "on",
+                Some(("mouse-hand", v)) => {
+                    s.mouse_hand = MouseHand::from_word(v).unwrap_or_default();
+                }
                 Some(("battery-saver", v)) => s.battery_saver = v == "on",
                 Some(("notifications", v)) => s.notifications = v == "on",
                 Some(("no-limits", v)) => s.no_limits = v == "on",
@@ -463,7 +504,7 @@ impl Settings {
             out,
             "preset {preset}\ncurve {curve}\nbackground {background}\nhands {hands}\n\
              focus {}\ncinema {}\nlanguage {}\npc-language {}\nintro {}\nkeyboard-window {}\nmic {}\ntab {}\nfollow {}\n\
-             gaze-mouse {}\nlarge-menu {}\nleft-handed {}\nbattery-saver {}\nnotifications {}\nrest-every {}\nmagnet {}\ndrag {}\nmove-all {}\nlocked {}\nsound-from-screen {}\nclock {}\ndate {}\nmenu-button {}\nbrightness {}\nno-limits {}\n",
+             gaze-mouse {}\nlarge-menu {}\nleft-handed {}\nmouse-hand {}\nbattery-saver {}\nnotifications {}\nrest-every {}\nmagnet {}\ndrag {}\nmove-all {}\nlocked {}\nsound-from-screen {}\nclock {}\ndate {}\nmenu-button {}\nbrightness {}\nno-limits {}\n",
             on(self.focus),
             on(self.cinema),
             match &self.language {
@@ -480,6 +521,7 @@ impl Settings {
             on(self.gaze_mouse),
             on(self.large_menu),
             on(self.left_handed),
+            self.mouse_hand.word(),
             on(self.battery_saver),
             on(self.notifications),
             self.rest_every,
@@ -533,6 +575,7 @@ mod tests {
             gaze_mouse: true,
             large_menu: true,
             left_handed: true,
+            mouse_hand: MouseHand::Left,
             battery_saver: true,
             notifications: true,
             no_limits: true,
@@ -724,6 +767,57 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// The mouse hand: both unless chosen otherwise; each choice is written and read
+    /// back; a file from before the setting has no line and reads as both; a word this
+    /// version does not know reads as both too and its line stays until the choice is
+    /// changed; it is no business of the left-handed menu.
+    #[test]
+    fn the_mouse_hand() {
+        assert_eq!(Settings::default().mouse_hand, MouseHand::Both);
+        for hand in [MouseHand::Left, MouseHand::Right, MouseHand::Both] {
+            let s = Settings {
+                mouse_hand: hand,
+                ..Settings::default()
+            };
+            let text = s.to_text();
+            assert!(
+                text.contains(&format!("\nmouse-hand {}\n", hand.word())),
+                "{text}"
+            );
+            assert_eq!(Settings::parse(&text), s, "{text}");
+        }
+        // A file of a version before the setting: both.
+        let older = Settings::default()
+            .to_text()
+            .replace("mouse-hand both\n", "");
+        assert!(!older.contains("mouse-hand"));
+        let (s, kept) = Settings::read(&older);
+        assert_eq!(s.mouse_hand, MouseHand::Both);
+        assert!(kept.is_empty());
+        // The palm menu's side does not move it, nor the other way round.
+        let s = Settings::parse("left-handed on\nmouse-hand right\n");
+        assert!(s.left_handed);
+        assert_eq!(s.mouse_hand, MouseHand::Right);
+        let s = Settings::parse("left-handed off\nmouse-hand left\n");
+        assert!(!s.left_handed);
+        assert_eq!(s.mouse_hand, MouseHand::Left);
+        // A word of a newer version: both, and the line stays until the choice is made.
+        let (s, mut kept) = Settings::read("mouse-hand active\n");
+        assert_eq!(s.mouse_hand, MouseHand::Both);
+        let mut out = s.to_text();
+        kept.apply(&mut out);
+        assert!(out.contains("\nmouse-hand active\n"), "{out}");
+        assert!(!out.contains("mouse-hand both"), "{out}");
+        let chosen = Settings {
+            mouse_hand: MouseHand::Right,
+            ..s
+        };
+        let mut out = chosen.to_text();
+        kept.apply(&mut out);
+        assert!(out.contains("\nmouse-hand right\n"), "{out}");
+        assert!(!out.contains("active"), "{out}");
     }
 
     /// Any language code is kept, and the two "like" choices; what is not a code is

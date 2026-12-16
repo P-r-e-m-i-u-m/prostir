@@ -15,6 +15,7 @@ use crate::physical;
 use crate::session::Attempt;
 use crate::ui::{self, MonitorEntry, UiState};
 use crate::video::{self, Health};
+use crate::world::World;
 
 /// The menu's state as last made, and the model's [`Model::rev`] it was made at.
 #[derive(Debug, Default)]
@@ -45,6 +46,14 @@ impl View {
 /// A display rate as the menu writes it, in whole hertz.
 fn hz(rate: f32) -> u16 {
     rate.round().clamp(0.0, f32::from(u16::MAX)) as u16
+}
+
+/// Whether any monitor has a bend of its own, for the Curve choice of the menu.
+///
+/// A stand-in until the world keeps the bends of its monitors: the line this is to
+/// become is `world.has_own_bends()`, and nothing else changes.
+fn own_bends(_world: &World) -> bool {
+    false
 }
 
 /// What the menu shows, from `m`.
@@ -177,6 +186,7 @@ pub fn build(m: &Model) -> UiState {
         panorama_available: caps.offers(Offer::Panorama),
         custom_available: headset.custom_panorama,
         curve_available: world.curve_supported(),
+        curve_own: own_bends(world),
         keyboard_available: caps.offers(Offer::KeyboardWindow),
         keyboard_tracking: caps.keyboard_tracking,
         keyboard_follows: m.keyboard_follows(),

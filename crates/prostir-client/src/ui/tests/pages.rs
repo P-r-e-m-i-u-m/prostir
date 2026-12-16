@@ -188,6 +188,132 @@ fn drag_has_its_four_choices() {
     }
 }
 
+/// The buttons of the page for which `is` holds of the control they stand for: label,
+/// style, action.
+fn control_buttons(st: &UiState, is: fn(Action) -> bool) -> Vec<(String, Style, Option<Action>)> {
+    Panel::new()
+        .build(st)
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Button {
+                label,
+                style,
+                action,
+                key: Some(key),
+                ..
+            } if is(key) => Some((label, style, action)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The curve: Flat, Gentle and Strong while no monitor has a bend of its own, the one
+/// chosen selected and pressable again (it acts as choosing it does, as the layouts
+/// do) and the others pressable; once a monitor has one, none of the three is the
+/// choice, all can be pressed, and "Custom" stands fourth, selected, with nothing to
+/// press. Where the runtime shows no curved layers the monitors are flat whatever
+/// bends are kept: the choice stands, with no "Custom".
+#[test]
+fn the_curve_has_custom_once_a_monitor_has_a_bend() {
+    let curves = [Curve::Flat, Curve::Gentle, Curve::Strong];
+    let is_curve = |a| matches!(a, Action::Curve(_));
+    for code in ["uk", "en"] {
+        let texts = crate::lang::builtin(code);
+        let words = [
+            texts.t("headset-curve-flat"),
+            texts.t("headset-curve-gentle"),
+            texts.t("headset-curve-strong"),
+        ];
+        for curve in curves {
+            let mut st = sample_state();
+            st.texts = texts.clone();
+            st.tab = Tab::Monitors;
+            st.settings.curve = curve;
+            // No monitor has a bend of its own: the three, the chosen one of them
+            // selected and pressable.
+            let buttons = control_buttons(&st, is_curve);
+            assert_eq!(buttons.len(), 3, "{code} {curve:?}");
+            for ((label, style, action), (&word, choice)) in
+                buttons.iter().zip(words.iter().zip(curves))
+            {
+                assert_eq!(label, word);
+                let chosen = choice == curve;
+                assert_eq!(
+                    *style == Style::Selected,
+                    chosen,
+                    "{code} {curve:?}: {label}"
+                );
+                assert_eq!(*action, Some(Action::Curve(choice)), "{code} {curve:?}");
+            }
+            // A monitor with a bend of its own: "Custom" instead of the choice.
+            st.curve_own = true;
+            let buttons = control_buttons(&st, is_curve);
+            assert_eq!(buttons.len(), 4, "{code} {curve:?}");
+            for ((label, style, action), (&word, choice)) in
+                buttons.iter().zip(words.iter().zip(curves))
+            {
+                assert_eq!(label, word);
+                assert_eq!(*style, Style::Normal, "{code} {curve:?}: {label}");
+                assert_eq!(*action, Some(Action::Curve(choice)), "{code} {curve:?}");
+            }
+            let (label, style, action) = &buttons[3];
+            assert_eq!(label, texts.t("headset-curve-custom"));
+            assert_eq!((*style, *action), (Style::Selected, None), "{code}");
+            // No curved layers: the monitors are flat, so there is no "Custom".
+            st.curve_available = false;
+            let buttons = control_buttons(&st, is_curve);
+            assert_eq!(buttons.len(), 3, "{code} {curve:?}");
+            assert_eq!(
+                buttons.iter().filter(|b| b.1 == Style::Selected).count(),
+                usize::from(curve == Curve::Flat),
+                "{code} {curve:?}"
+            );
+        }
+    }
+}
+
+/// The mouse hand has three choices in this order, left, right and both, the one set
+/// selected and the other two pressable; there whether or not hands are tracked
+/// (controllers have a mouse hand too), and apart from the palm menu's side.
+#[test]
+fn the_mouse_hand_has_its_three_choices() {
+    let hands = [MouseHand::Left, MouseHand::Right, MouseHand::Both];
+    let is_hand = |a| matches!(a, Action::MouseHand(_));
+    assert_eq!(Settings::default().mouse_hand, MouseHand::Both);
+    for code in ["uk", "en"] {
+        let texts = crate::lang::builtin(code);
+        for hands_available in [true, false] {
+            for left_handed in [false, true] {
+                for chosen in hands {
+                    let mut st = sample_state();
+                    st.texts = texts.clone();
+                    st.tab = Tab::Settings(Section::Controls);
+                    st.hands_available = hands_available;
+                    st.settings.left_handed = left_handed;
+                    st.settings.mouse_hand = chosen;
+                    let buttons = control_buttons(&st, is_hand);
+                    assert_eq!(buttons.len(), 3, "{code}");
+                    for (i, (label, style, action)) in buttons.iter().enumerate() {
+                        let on = hands[i] == chosen;
+                        let word = [
+                            texts.t("headset-mouse-hand-left"),
+                            texts.t("headset-mouse-hand-right"),
+                            texts.t("headset-mouse-hand-both"),
+                        ][i];
+                        assert_eq!(label, word);
+                        assert_eq!(*style == Style::Selected, on, "{code} {chosen:?}");
+                        assert_eq!(
+                            *action,
+                            (!on).then_some(Action::MouseHand(hands[i])),
+                            "{code} {chosen:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The buttons of a page standing for a profile: label, style, action.
 fn profile_buttons(st: &UiState) -> Vec<(String, Style, Option<Action>)> {
     Panel::new()

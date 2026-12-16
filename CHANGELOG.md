@@ -401,6 +401,15 @@
   monitor in a hand is let go, and the headset says so. The menu and the keyboard window
   still move, and a layout, "Line up" and "Reset" still move the monitors. Off by
   default.
+- "Mouse hand" in Settings under Controls: Left, Right or Both (the default). It is kept
+  between runs and has nothing to do with the side of the palm menu. Hands and controllers
+  do not use it yet.
+- The Curve choice on the Monitors page acts also when you press the one already chosen,
+  as the layouts do. When a monitor has a bend of its own, a fourth choice, "Custom",
+  shows as chosen and cannot be pressed; the other three put every monitor back on the
+  curve they name.
+- A new first-run tip, "Mouse by hand": with the palm edge-on, as if holding a mug, the
+  hand controls the mouse; with the palm down it rests and shows no ray.
 
 ### Settings
 

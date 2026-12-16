@@ -339,6 +339,7 @@ fn main() {
         panorama_available: true,
         custom_available: false,
         curve_available: true,
+        curve_own: false,
         keyboard_available: true,
         keyboard_tracking: false,
         keyboard_follows: false,

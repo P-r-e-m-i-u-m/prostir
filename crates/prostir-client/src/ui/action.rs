@@ -4,7 +4,7 @@
 use crate::clarity::{Filter, MonitorSize};
 use crate::ids::DisplayKey;
 use crate::lang::Language;
-use crate::settings::{Background, Curve, Drag, HandMode, Preset};
+use crate::settings::{Background, Curve, Drag, HandMode, MouseHand, Preset};
 use crate::ui::state::EncodingChange;
 
 /// Pages of the menu.
@@ -160,6 +160,8 @@ pub enum Action {
     GazeMouse(bool),
     LargeMenu(bool),
     LeftHanded(bool),
+    /// Which hand moves the mouse.
+    MouseHand(MouseHand),
     /// 72 Hz display to save battery.
     BatterySaver(bool),
     /// Show the PC's notifications in the headset.

@@ -40,6 +40,7 @@ headset-connect-silent-check cd3c39912203673f b54c75553ddaf84d
 headset-connect-silent-title 9220ef7dbdb2447c 0ce06dd6349898fb
 headset-connect-type-ip 01e0a0a3efa30fe8 e50561993b04a799
 headset-curve bf91a557e4ccd5a3 51b8b2ddb299bc67
+headset-curve-custom 09e905ffc779e9c1 e46866525e1f5b9d
 headset-curve-flat 3a90f8a1c881feb9 cab12e03c92675a1
 headset-curve-gentle daa68d6bcbe56269 0d5c6b68a96e29a6
 headset-curve-strong 90416e69eef182d9 28ce29caf50938c0
@@ -114,6 +115,8 @@ headset-intro-line-up d4c135e1217ccd9b fba1b75119a13516
 headset-intro-line-up-text 0038f9f898092d63 08e30631e6229dc5
 headset-intro-menu 5171c6ed23e87a46 5171c6ed23e87a46
 headset-intro-menu-text de0aaddfd4e168d1 e6416e9fdf317a57
+headset-intro-mouse 0399739e81071bf0 17b1d813c3661867
+headset-intro-mouse-text 1e6ee6220ef77d06 fea5ff6a3d572083
 headset-intro-move c298f98a714fece9 588732aff18f7a81
 headset-intro-move-text 6d324c895821ff12 b070f13b66df5e84
 headset-intro-off 3d1f493067a2db34 5fd23845817dcca9
@@ -165,6 +168,10 @@ headset-month-6 8787d03859eebfa5 ad345132adb4b9ff
 headset-month-7 749c0479196b4124 81203be45684f89c
 headset-month-8 7c90f72629adfb1a fcc7395640c218cd
 headset-month-9 7dd93900e3d7959d 5a28ae82959a09b1
+headset-mouse-hand 8a77406adbdf1e5e 7a4ff8164f29206b
+headset-mouse-hand-both 7d5b45689c78927d b4eff75e45288f81
+headset-mouse-hand-left 95c824ec3b9f97b9 018813ebe75f1a8f
+headset-mouse-hand-right 67cc663582686365 856c5e732a0aa8f8
 headset-no-limits b94eaf1e7c79e03a 682c5945d24edc34
 headset-no-limits-note 9893ec5137a8a724 7207d7588b185de0
 headset-note-display-hidden 769c7d1592336f11 89d454c2623a61f6
