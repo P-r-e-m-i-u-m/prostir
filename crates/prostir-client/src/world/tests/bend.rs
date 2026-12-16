@@ -588,6 +588,16 @@ fn only_a_monitor_hiding_a_pc_screen_gets_smaller() {
         ..two
     };
     sim.world.placements.insert(k(2), up);
+    // Behind the screen it hides nothing of it.
+    sim.world.placements.insert(
+        k(1),
+        Placement {
+            position: screen.position - screen.normal() * 0.25,
+            ..in_front
+        },
+    );
+    assert!(sim.world.hiding_pc_screens(&sim.s).is_empty(), "behind");
+    sim.world.placements.insert(k(1), in_front);
     assert!(!sim.world.hiding_pc_screens(&sim.s).is_empty());
     assert_eq!(cutting(&sim), [], "clear of the others");
     sim.s.curve = Curve::Gentle;
@@ -639,4 +649,81 @@ fn the_fallback_leaves_the_held_and_the_gone_alone() {
     sim.world.curve_fallback(&sim.s, &from, &[k(1)], &|_| false);
     assert!(!sim.world.placements.contains_key(&k(2)), "gone stays gone");
     assert!(near(&sim.place(k(3)), &held), "where the hand has it");
+}
+
+/// "Flat" pressed again over monitor 1 bent by hand round 100 degrees, where neither
+/// it nor its neighbour can move: once settled it keeps the largest clean bend, the
+/// one nearest flat that cuts into nothing, as its own (the menu says "Custom").
+#[test]
+fn flat_pressed_again_keeps_the_largest_clean_hand_bend() {
+    let mut sim = Sim::at_desk();
+    sim.s.magnet = false;
+    let w = sim.place(k(1)).width;
+    bend(&mut sim, 1, Drag::One, 100f32.to_radians() / w);
+    let own = angle(&sim, 1);
+    // 3 small and square to 1, 1 cm in from its right edge and in front of it: 1 bent
+    // round 100 degrees clears it, flat it cuts into it.
+    let one = sim.place(k(1));
+    let edge = one.position + one.rotation * Vec3::X * (one.width / 2.0 - 0.01);
+    sim.world.placements.insert(
+        k(3),
+        Placement {
+            position: edge + one.normal() * 0.03,
+            rotation: one.rotation * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            width: 0.1,
+        },
+    );
+    assert_eq!(cutting(&sim), [], "clear bent");
+    // As where they have no room.
+    sim.world.pinned = vec![k(1), k(3)];
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    sim.settled();
+    sim.world.pinned.clear();
+    assert_eq!(cutting(&sim), []);
+    let bent = angle(&sim, 1);
+    assert!(bent > 0.0 && bent <= own, "{bent} of {own}");
+    assert!(sim.world.has_own_bends(), "the menu says Custom");
+    // The fit goes as far towards flat as fits: a little flatter cuts.
+    sim.world.bends.insert(k(1), bent * 0.9);
+    assert!(!cutting(&sim).is_empty(), "as far as fits: {bent} of {own}");
+}
+
+/// "Gentle" chosen with monitor 1 in front of a PC screen and the screens with no way
+/// out of its way: once settled, the fit has nothing to start from, the fallback puts
+/// it all back and 1, hiding the screen there too, gets smaller.
+#[test]
+fn settled_with_no_room_the_fallback_makes_the_hiding_monitor_smaller() {
+    let (mut sim, _) = with_three_pc_displays();
+    let screen = sim.place(k(101));
+    let width = sim.place(k(1)).width;
+    let two = sim.place(k(2));
+    sim.world.placements.insert(
+        k(2),
+        Placement {
+            position: two.position + Vec3::Y * 1.5,
+            ..two
+        },
+    );
+    sim.world.placements.insert(
+        k(1),
+        Placement {
+            position: screen.position + screen.normal() * 0.25,
+            rotation: screen.rotation,
+            width,
+        },
+    );
+    // The screens go nowhere and get no smaller.
+    sim.world.pc_limits = layout::Limits {
+        low: 0.0,
+        smallest: 1.0,
+        any_up: false,
+        sideways: false,
+        ..layout::Limits::default()
+    };
+    sim.s.curve = Curve::Gentle;
+    sim.world.clear_bends();
+    sim.world.curve_chosen(&sim.s);
+    sim.settled();
+    assert!(sim.place(k(1)).width < width, "smaller");
 }

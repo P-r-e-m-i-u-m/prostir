@@ -11,6 +11,7 @@ use crate::layout;
 use crate::layout::{Begin, Placement, Role, Rule};
 use crate::persist::File;
 use crate::settings::Settings;
+use glam::Vec3;
 use log::info;
 use prostir_layout::space::{self, Bend, Face, SNAPS_FLAT};
 use std::collections::BTreeMap;
@@ -167,8 +168,13 @@ impl World {
         self.put_back(&from.before, false);
         self.fit_bends(s, from.fit, &from.before);
         let all: Vec<DisplayKey> = self.sizes.iter().map(|m| m.0).collect();
-        let fitted = self.fit_many(s, ids, (from.fit, &from.before), room);
-        if fitted != Fitted::NoStart && !self.cuts_any(s, &all) {
+        let fits = match self.fit_many(s, ids, (from.fit, &from.before), room) {
+            Fitted::Bent => true,
+            // Nothing to bend: done only where there is room as it stands.
+            Fitted::Nothing => room(self),
+            Fitted::NoStart => false,
+        };
+        if fits && !self.cuts_any(s, &all) {
             return true;
         }
         // As it all stood before the change.
@@ -187,8 +193,8 @@ impl World {
         true
     }
 
-    /// Each pair (a PC screen that shows, a monitor) the monitor hides some of from the
-    /// eye as they stand and are drawn now, and how deep.
+    /// Each pair (a PC screen that shows, a monitor in front of it) the monitor hides
+    /// some of from the eye as they stand and are drawn now, and how deep.
     pub(in super::super) fn hiding_pc_screens(
         &self,
         s: &Settings,
@@ -208,6 +214,12 @@ impl World {
                     continue;
                 }
                 let Some(mine) = drawn(m) else { continue };
+                // Seen depth does not say which is nearer: one behind the screen hides
+                // nothing of it, so it is not made smaller for it.
+                let side = |at: Vec3| (at - theirs.0.position).dot(theirs.0.normal());
+                if side(mine.0.position) * side(eye) <= 0.0 {
+                    continue;
+                }
                 let depth = layout::seen_depth((&theirs.0, theirs.1), (&mine.0, mine.1), eye);
                 if depth > layout::SEEN_SLACK {
                     out.push((pc, m, depth, depth));
