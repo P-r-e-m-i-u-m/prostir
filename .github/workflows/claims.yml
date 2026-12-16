@@ -90,7 +90,7 @@ jobs:
       # quietly take the default branch, so the job stops instead.
       - if: job.workflow_sha == ''
         run: echo "::error::job.workflow_sha is empty; not running a version of the bot that is not pinned." && exit 1
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
@@ -130,7 +130,7 @@ jobs:
       # As in the event job: the scripts of this workflow's own commit.
       - if: job.workflow_sha == ''
         run: echo "::error::job.workflow_sha is empty; not running a version of the bot that is not pinned." && exit 1
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
