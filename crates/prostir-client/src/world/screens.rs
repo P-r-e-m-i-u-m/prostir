@@ -311,9 +311,9 @@ impl World {
             self.sized,
         ));
         self.placements.extend(laid);
-        // The preset lays out the menu's curve by the chords as drawn; one bent by
-        // hand on its own angle may still go into a neighbour: put apart as drawn
-        // once nothing is held.
+        // The preset lays the pictures out by their arcs: a curved one's edges come
+        // towards the eye, and may go into a neighbour nearer than it; put apart as
+        // drawn once nothing is held.
         self.recurve |= self.any_curved(s);
         self.drop_waiting_places();
         self.pc_clear_due = true;

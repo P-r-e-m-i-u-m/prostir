@@ -407,9 +407,8 @@
   monitor's own curve is kept in `layout.txt` and in profiles (`bend` lines), and
   choosing a curve in the menu, or "Reset", puts every monitor back on the menu's
   curve.
-- Curved monitors meet edge to edge as you see them: the magnet, a glued row, the
-  presets and "Line up" go by the edges as drawn, and a row bent with the magnet on
-  stays glued.
+- Curved monitors meet edge to edge as you see them: the magnet and a glued row go by
+  the edges as drawn, and a row bent with the magnet on stays glued.
 - "Drag: Locked" on the Monitors page, `prostir ctl lock on|off` (the D-Bus `Lock` and
   the MCP `lock`) keep the monitors where they are: no hand or controller moves one, a
   monitor in a hand is let go, and the headset says so. The menu and the keyboard window
