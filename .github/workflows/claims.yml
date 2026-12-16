@@ -102,7 +102,7 @@ jobs:
           # the refusal is lifted for that event only.
           allow-unsafe-pr-checkout: ${{ github.event.action == 'closed' && github.event.pull_request.merged == true }}
           sparse-checkout: .github/scripts/claims
-      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           # Projects read and write on the organisation; without it the board is skipped.
           PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
@@ -137,7 +137,7 @@ jobs:
           path: claims-bot
           persist-credentials: false
           sparse-checkout: .github/scripts/claims
-      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
           # Empty on a scheduled run here, which therefore changes things; a caller
