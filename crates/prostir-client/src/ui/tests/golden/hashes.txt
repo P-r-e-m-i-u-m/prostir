@@ -58,7 +58,7 @@ page/uk/update-pc-newer-true pixels=af5d1ada45dda0a5 items=07d8babc7985e39a
 page/uk/update-pc-newer-false pixels=5f6eae6bef145f8a items=6432167568fbbcc6
 page/uk/update-found pixels=a93b676dd5be80da items=6646ac270deb4a35
 page/uk/update-keypad pixels=004c3c030f8932c5 items=12ac6663bcb926ec
-page/uk/intro pixels=e21d2d9a73b20c55 items=2bcbe8bc68c1b896
+page/uk/intro pixels=a5a8b62a954a5a9f items=cee3e66378129187
 page/uk/offline-new-pc pixels=6c1bee0f6a5168e4 items=d4e6ed871174c5ac
 page/uk/offline-silent pixels=4feb7dce0e1e22f6 items=35445e20b1f26754
 page/uk/offline-found pixels=d66c737930564166 items=0a73b632f2cfd0c6
@@ -124,7 +124,7 @@ page/en/update-pc-newer-true pixels=95571a19ceedbeb9 items=baa7fde7cb6601ad
 page/en/update-pc-newer-false pixels=328a4d1aeefe2118 items=88444be003bb9754
 page/en/update-found pixels=dabcc0fe47aea830 items=f907475b142fb951
 page/en/update-keypad pixels=c9625c20d51b348d items=1d123cbdd3ef652d
-page/en/intro pixels=e2b15c876b200cf7 items=eb4e44e754ad5b14
+page/en/intro pixels=b45a7f1fe0487952 items=dad42948209e3208
 page/en/offline-new-pc pixels=033c516979445c8a items=40e6cea31e6caa34
 page/en/offline-silent pixels=62211a27cb0a7ae8 items=96e77be624bf48bf
 page/en/offline-found pixels=ed9932e380e3cfa2 items=ae67fca51bd95e96
@@ -190,7 +190,7 @@ page/qps/update-pc-newer-true pixels=7f4966773fd6a164 items=0c28dd4fc8fb5ca9
 page/qps/update-pc-newer-false pixels=d1823d35d5c354c6 items=394715a1fb30f2c8
 page/qps/update-found pixels=74b032a782d90a75 items=f6a27de9481a4de5
 page/qps/update-keypad pixels=95643a8c18a34585 items=b154787dc31fd9ea
-page/qps/intro pixels=c18af8923285c6f3 items=fb3d7a3b1d2ebbda
+page/qps/intro pixels=92088a53049a4a02 items=8bfd52570ed5bede
 page/qps/offline-new-pc pixels=6ee2f68ea6bd1d3e items=605d394776999a52
 page/qps/offline-silent pixels=3ab5154d7be968e6 items=c682607b7216c545
 page/qps/offline-found pixels=ca57d9f1cf133488 items=c29b70d641e8c0bb
@@ -274,10 +274,10 @@ page/uk/update-keypad/error-0 items=50ae9a28ef712510
 page/uk/update-keypad/error-1 items=932a8e07c4dc57c1
 page/uk/update-keypad/error-2 items=08a4f4c09962d888
 page/uk/update-keypad/error-3 items=d2e15095071f3168
-page/uk/intro/error-0 items=487d5c0a80dcd2f4
-page/uk/intro/error-1 items=3627e292a196e21e
-page/uk/intro/error-2 items=cb8ca1adb7404468
-page/uk/intro/error-3 items=b1948cf5c0d22f7d
+page/uk/intro/error-0 items=0eb41d3fb2d3f1e0
+page/uk/intro/error-1 items=853879d798746874
+page/uk/intro/error-2 items=647ab5d2140ed5ca
+page/uk/intro/error-3 items=29892f8ba452b42c
 page/uk/offline-new-pc/error-0 items=417ff3652c555721
 page/uk/offline-new-pc/error-1 items=5e7727ddccacb20c
 page/uk/offline-new-pc/error-2 items=a76e6cb94adaffaa
@@ -382,10 +382,10 @@ page/en/update-keypad/error-0 items=0b05b0191d85d9a3
 page/en/update-keypad/error-1 items=f556d9cde24e189c
 page/en/update-keypad/error-2 items=afe04b73cb669a8c
 page/en/update-keypad/error-3 items=36e483246219d2d7
-page/en/intro/error-0 items=84d211c6972c29d3
-page/en/intro/error-1 items=0aad7243f84f2a05
-page/en/intro/error-2 items=378d04f5b4f64c80
-page/en/intro/error-3 items=a477d0bf480744e2
+page/en/intro/error-0 items=f7fcb1555226c2d8
+page/en/intro/error-1 items=9edc0928f0b33e20
+page/en/intro/error-2 items=b3b6ca98afedcf94
+page/en/intro/error-3 items=188e18ff5e9e782a
 page/en/offline-new-pc/error-0 items=518ce30b497be115
 page/en/offline-new-pc/error-1 items=5c856a1673307e5b
 page/en/offline-new-pc/error-2 items=a34deee2f889d093
@@ -490,10 +490,10 @@ page/qps/update-keypad/error-0 items=bd6bd8130d56b1ce
 page/qps/update-keypad/error-1 items=d40f6c85497cf98e
 page/qps/update-keypad/error-2 items=8d253b20dabddd73
 page/qps/update-keypad/error-3 items=3f7c77d87ff4e74f
-page/qps/intro/error-0 items=ef4fce7fe122e94c
-page/qps/intro/error-1 items=aea898816b0f31ef
-page/qps/intro/error-2 items=878420112021c8c9
-page/qps/intro/error-3 items=e48ca950415226f3
+page/qps/intro/error-0 items=3654498f51b05ed2
+page/qps/intro/error-1 items=a29a43d866930dec
+page/qps/intro/error-2 items=ecba524f4da3eaa5
+page/qps/intro/error-3 items=b14cef20ef3c3a9a
 page/qps/offline-new-pc/error-0 items=a734ad5f62f40ae2
 page/qps/offline-new-pc/error-1 items=940c790174d57849
 page/qps/offline-new-pc/error-2 items=e38de8fd03a22d8b
@@ -2096,7 +2096,7 @@ pointing/uk/update-pc-newer-true pointed=2a1aa2ff6bb40cf0 hits=f72ee1facf02edc0
 pointing/uk/update-pc-newer-false pointed=3bcc691cbe78992f hits=f72ee1facf02edc0
 pointing/uk/update-found pointed=e3d207eb1440d6a7 hits=6c07a2c47fa42fd7
 pointing/uk/update-keypad pointed=f840762637acdb96 hits=16aa13af86bc81e7
-pointing/uk/intro pointed=29bafffda64c1d45 hits=7b4eed292a2d5356
+pointing/uk/intro pointed=cfb9259dfb013721 hits=7b4eed292a2d5356
 pointing/uk/offline-new-pc pointed=8f2a301e3ff53082 hits=f373ec4adb257b9d
 pointing/uk/offline-silent pointed=a63120f9fc69435d hits=b6062bf1f091e066
 pointing/uk/offline-found pointed=0c990463aa63c89b hits=6143f4597f79984b
@@ -2162,7 +2162,7 @@ pointing/en/update-pc-newer-true pointed=25333293dd9e5bcb hits=f72ee1facf02edc0
 pointing/en/update-pc-newer-false pointed=7e548f354027baf6 hits=f72ee1facf02edc0
 pointing/en/update-found pointed=8c8a1b673f00f6ba hits=6c07a2c47fa42fd7
 pointing/en/update-keypad pointed=4370d2c4551b3b0b hits=16aa13af86bc81e7
-pointing/en/intro pointed=834abd08091e9241 hits=7b4eed292a2d5356
+pointing/en/intro pointed=9f300192ace5ecd4 hits=7b4eed292a2d5356
 pointing/en/offline-new-pc pointed=2efe368303da85eb hits=d1f860f32e97a7d1
 pointing/en/offline-silent pointed=fab91a49795f3a7e hits=d1f860f32e97a7d1
 pointing/en/offline-found pointed=03e0eb012f443f6c hits=6143f4597f79984b

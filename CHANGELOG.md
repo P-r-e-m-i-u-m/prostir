@@ -402,15 +402,14 @@
   still move, and a layout, "Line up" and "Reset" still move the monitors. Off by
   default.
 - "Mouse hand" in Settings under Controls: Left, Right or Both (the default). It is kept
-  between runs and has nothing to do with the side of the palm menu. For now the hands
-  and controllers do not use it yet.
+  between runs and has nothing to do with the side of the palm menu. Hands and controllers
+  do not use it yet.
 - The Curve choice on the Monitors page acts also when you press the one already chosen,
   as the layouts do. When a monitor has a bend of its own, a fourth choice, "Custom",
   shows as chosen and cannot be pressed; the other three put every monitor back on the
   curve they name.
-- The first-run tips say how a monitor is taken (by the bar under it, the corners resize it,
-  the bar on its right bends it) and how the hand works as the mouse: palm edge-on, like
-  holding a mug, the hand controls the mouse, palm down it rests and shows no ray.
+- A new first-run tip, "Mouse by hand": with the palm edge-on, as if holding a mug, the
+  hand controls the mouse; with the palm down it rests and shows no ray.
 
 ### Settings
 

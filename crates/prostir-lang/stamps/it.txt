@@ -116,9 +116,9 @@ headset-intro-line-up-text 0038f9f898092d63 cbcafb0f4982489a
 headset-intro-menu 5171c6ed23e87a46 5171c6ed23e87a46
 headset-intro-menu-text de0aaddfd4e168d1 89390bf0a3dfaaa8
 headset-intro-mouse 0399739e81071bf0 27c5528d92a384c6
-headset-intro-mouse-text 1e6ee6220ef77d06 01163327fb31df80
+headset-intro-mouse-text 1e6ee6220ef77d06 49a27b68ed47c329
 headset-intro-move c298f98a714fece9 3e0d758569fcc0f6
-headset-intro-move-text 16f7b60bacbe4d9f a05565c3524bf91a
+headset-intro-move-text 6d324c895821ff12 80b95682779459df
 headset-intro-off 3d1f493067a2db34 61ce9632e880f403
 headset-intro-off-text b9775b351ed4f656 4eda580555039725
 headset-intro-title dd754c3638740a37 c5b6d9049ef83d76
