@@ -6,7 +6,7 @@
 
 use super::grabs::Fit;
 use crate::ids::{DisplayKey, PcId, Thing};
-use crate::layout::{DeskMap, Desktop, PixelSize, Placement};
+use crate::layout::{DeskMap, Desktop, PixelSize};
 use crate::persist::File;
 use crate::settings::Settings;
 use crate::{layout, physical};
@@ -634,8 +634,8 @@ impl World {
             self.curved_for = curve;
             self.recurve = false;
             self.curved_among = self.sizes.iter().map(|m| m.0).collect();
-            let before: Vec<(DisplayKey, Placement)> = if menu {
-                self.placements.iter().map(|(k, p)| (*k, *p)).collect()
+            let before = if menu {
+                std::mem::take(&mut self.before_curve)
             } else {
                 Vec::new()
             };
@@ -646,6 +646,10 @@ impl World {
             self.fit_bends(s, fit);
             self.curve_from = Some((fit, before));
             self.pc_clear_due = true;
+        }
+        if still && curve == self.curved_for {
+            // Chosen and back before anything settled: nothing to start from.
+            self.before_curve.clear();
         }
         if !curved && self.curved_for.is_none() {
             // Flat, and put apart as flat: which displays there were is asked again only

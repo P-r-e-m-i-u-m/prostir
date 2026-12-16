@@ -102,8 +102,7 @@ impl World {
 
     /// Monitors `ids`, where their curves changed as `fit` says and `clean` does not
     /// hold, bent together the same share of the way from where they were clear to
-    /// their curves now, the largest for which it holds, less a step that leaves
-    /// [`CLEARANCE`] where it would touch (see [`World::fit_bends`]).
+    /// their curves now, the largest for which it holds (see [`World::fit_bends`]).
     pub(in super::super) fn fit_many(
         &mut self,
         s: &Settings,
@@ -114,8 +113,8 @@ impl World {
         if !self.curve_supported || self.cinema {
             return Fitted::Nothing;
         }
-        // Each: its own bend before, where it was clear, its curve now, its width.
-        let mut ways: Vec<(DisplayKey, Option<f32>, f32, f32, f32)> = Vec::new();
+        // Each: its own bend before, where it was clear, its curve now.
+        let mut ways: Vec<(DisplayKey, Option<f32>, f32, f32)> = Vec::new();
         for &id in ids {
             if self.is_window(id) || !self.streams(id) || ways.iter().any(|w| w.0 == id) {
                 continue;
@@ -131,7 +130,7 @@ impl World {
                 Fit::Flat => 0.0,
             };
             if (now - from).abs() > 1e-6 {
-                ways.push((id, own, from, now, width));
+                ways.push((id, own, from, now));
             }
         }
         if ways.is_empty() {
@@ -143,7 +142,7 @@ impl World {
             if angle < SNAPS_FLAT { 0.0 } else { angle }
         };
         let holds = |w: &mut Self, t: f32| {
-            for &(id, _, from, now, _) in &ways {
+            for &(id, _, from, now) in &ways {
                 w.bends.insert(id, at(t, from, now));
             }
             let held = clean(w);
@@ -170,17 +169,7 @@ impl World {
                 hi = mid;
             }
         }
-        // Not to the touch: a bend `d` less moves a monitor's edges in by about a
-        // quarter of its width times `d`, so step back as far as leaves the clearance.
-        let back = ways
-            .iter()
-            .map(|w| CLEARANCE * 4.0 / ((w.3 - w.2).abs() * w.4).max(1e-6))
-            .fold(0.0f32, f32::max);
-        let stepped = (lo - back).max(0.0);
-        if holds(self, stepped) {
-            lo = stepped;
-        }
-        for &(id, _, from, now, _) in &ways {
+        for &(id, _, from, now) in &ways {
             let angle = at(lo, from, now);
             info!(
                 "no room for {id:?} bent {:.1} degrees: {:.1}",
@@ -519,7 +508,3 @@ pub(in super::super) enum Fitted {
     /// Not clean even where they were: no shape to start from.
     NoStart,
 }
-
-/// How far a monitor bent less to fit stays from what it would touch (metres): more
-/// than a touch, so two never rest one on the other along a strip.
-const CLEARANCE: f32 = 0.0001;

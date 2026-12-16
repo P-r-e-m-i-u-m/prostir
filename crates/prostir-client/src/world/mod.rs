@@ -549,6 +549,9 @@ pub struct World {
     /// With a change of the menu's curve, where each display stood before it, for
     /// when the fit has nothing to start from once the others made room.
     curve_from: Option<(grabs::Fit, Vec<(DisplayKey, Placement)>)>,
+    /// Where each display stood when another curve was chosen in the menu, before the
+    /// PC's displays were laid out again for it: what `curve_from` keeps.
+    before_curve: Vec<(DisplayKey, Placement)>,
     /// The bends of monitors changed other than by a hand (the menu, a profile): they
     /// are put apart as drawn once nothing is held.
     recurve: bool,
@@ -689,6 +692,7 @@ impl World {
             pc_clear_due: false,
             curved_for: None,
             curve_from: None,
+            before_curve: Vec::new(),
             curved_among: Vec::new(),
             recurve: false,
             pc_base: Vec::new(),

@@ -385,6 +385,11 @@ impl World {
     /// Another curve was chosen: flat, the PC's own displays hang tilted, curved they
     /// continue the cylinder.
     pub fn curve_chosen(&mut self, s: &Settings) {
+        // As it stood on the curve before (the first change since it was put apart),
+        // for a fit with nothing else to start from (see `World::settle`).
+        if self.before_curve.is_empty() {
+            self.before_curve = self.placements.iter().map(|(k, p)| (*k, *p)).collect();
+        }
         if !self.cinema {
             self.place_physical(s);
         }
