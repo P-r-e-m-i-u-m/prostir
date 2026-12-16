@@ -57,7 +57,7 @@ jobs:
     # A stuck mirror or runner fails the job instead of holding it for hours.
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Plugins for the end-to-end tests: the runner has no graphics card, so they encode
@@ -127,7 +127,7 @@ jobs:
       # below, taken from the `.sha256sum` next to each installer.
       GSTREAMER_VERSION: 1.28.9
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
