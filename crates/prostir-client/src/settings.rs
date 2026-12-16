@@ -190,9 +190,9 @@ impl Drag {
     }
 }
 
-/// Which hand controls the mouse (the menu's "Mouse hand"). The other one still takes
-/// handles, menus and the keyboard window, and touches monitors with a fingertip; it
-/// is the one that does not move the cursor or click on a monitor's picture. It is
+/// Which hand controls the mouse (the menu's "Mouse hand"). The other hand does not
+/// move the cursor or click on a monitor's picture; it still takes handles, menus and
+/// the keyboard window, and touches monitors with a fingertip. The choice is
 /// independent of [`Settings::left_handed`], which is where the palm menu is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MouseHand {
