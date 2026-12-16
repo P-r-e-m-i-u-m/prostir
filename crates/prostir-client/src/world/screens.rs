@@ -19,6 +19,7 @@ use prostir_proto::state::ReqId;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use super::grabs::Fitted;
 #[cfg(feature = "preview")]
 use super::shown_at;
 use super::{Adding, Curves, Kind, PLACEHOLDER_FOR, World, listed, stream, streams, window};
@@ -163,7 +164,7 @@ impl World {
             layout::Cleared::Least(t, depths) => {
                 // Just after the curves changed: the monitors in the way bend no further
                 // than leaves the displays room, and they are cleared again.
-                if let Some(fit) = self.curve_from.take() {
+                if let Some((fit, before)) = self.curve_from.take() {
                     // The monitors in the way and the whole group, which curves too.
                     let ids: Vec<DisplayKey> = depths
                         .iter()
@@ -176,7 +177,27 @@ impl World {
                             && w.pc_cleared(s)
                                 .is_none_or(|c| !matches!(c.0, layout::Cleared::Least(..)))
                     };
-                    if self.fit_many(s, &ids, fit, &room) {
+                    let mut fitted = self.fit_many(s, &ids, fit, &room);
+                    if fitted == Fitted::NoStart && !before.is_empty() {
+                        // The others' room-making left no shape to start from: undone
+                        // for this change, and fitted from the layout before it.
+                        let after: Vec<(DisplayKey, Placement)> =
+                            self.placements.iter().map(|(k, p)| (*k, *p)).collect();
+                        self.placements.extend(before);
+                        let bends = self.bends.clone();
+                        self.fit_bends(s, fit);
+                        let all: Vec<DisplayKey> = self.sizes.iter().map(|m| m.0).collect();
+                        if self.fit_many(s, &ids, fit, &room) != Fitted::NoStart
+                            && !self.cuts_any(s, &all)
+                        {
+                            fitted = Fitted::Bent;
+                        } else {
+                            self.placements.extend(after);
+                            self.bends = bends;
+                        }
+                    }
+                    if fitted == Fitted::Bent {
+                        self.save_layout();
                         return self.clear_pc_group(s);
                     }
                 }

@@ -546,7 +546,9 @@ pub struct World {
     /// The curves changed so (see `grabs::Fit`) and the PC's displays are still to be
     /// cleared of the monitors: those that leave them no room keep the largest bend
     /// that does (see [`World::fit_many`]).
-    curve_from: Option<grabs::Fit>,
+    /// With a change of the menu's curve, where each display stood before it, for
+    /// when the fit has nothing to start from once the others made room.
+    curve_from: Option<(grabs::Fit, Vec<(DisplayKey, Placement)>)>,
     /// The bends of monitors changed other than by a hand (the menu, a profile): they
     /// are put apart as drawn once nothing is held.
     recurve: bool,

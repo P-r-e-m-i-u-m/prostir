@@ -6,7 +6,7 @@
 
 use super::grabs::Fit;
 use crate::ids::{DisplayKey, PcId, Thing};
-use crate::layout::{DeskMap, Desktop, PixelSize};
+use crate::layout::{DeskMap, Desktop, PixelSize, Placement};
 use crate::persist::File;
 use crate::settings::Settings;
 use crate::{layout, physical};
@@ -634,12 +634,17 @@ impl World {
             self.curved_for = curve;
             self.recurve = false;
             self.curved_among = self.sizes.iter().map(|m| m.0).collect();
+            let before: Vec<(DisplayKey, Placement)> = if menu {
+                self.placements.iter().map(|(k, p)| (*k, *p)).collect()
+            } else {
+                Vec::new()
+            };
             self.apart_as_curved(s);
             // Where the others could not make room, the monitor bends no further than
             // fits, as a hand bend stops (`design/headset-controls.md`).
             let fit = if menu { Fit::Menu(was) } else { Fit::Flat };
             self.fit_bends(s, fit);
-            self.curve_from = Some(fit);
+            self.curve_from = Some((fit, before));
             self.pc_clear_due = true;
         }
         if !curved && self.curved_for.is_none() {
