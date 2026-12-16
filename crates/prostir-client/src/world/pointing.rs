@@ -99,16 +99,15 @@ impl World {
         s: &Settings,
         hidden: impl Fn(DisplayKey) -> bool,
     ) -> Option<Seen> {
-        let curve = self.curve_radius(s);
-        let flat = |id: DisplayKey| curve.is_none() || self.is_window(id);
+        let curves = self.curves(s);
         [true, false].into_iter().find_map(|quads| {
             self.drawn
                 .iter()
                 .rev()
-                .filter(|id| flat(**id) == quads)
+                .filter(|id| curves.of(**id).is_none() == quads)
                 .find_map(|&id| {
                     let (p, height) = self.drawn_at(id, &hidden)?;
-                    let curve = curve.filter(|_| !quads);
+                    let curve = curves.of(id);
                     let hit = layout::hit_surface(ray, p, height, curve)?;
                     Some(Seen {
                         id,

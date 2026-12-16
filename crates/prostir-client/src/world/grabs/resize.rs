@@ -20,8 +20,7 @@ impl World {
     /// The bounds for monitor `id` as it is drawn (curved or flat), with nothing
     /// loosened.
     pub(super) fn shaped_bounds(&self, s: &Settings, id: DisplayKey) -> layout::Bounds {
-        let curved = self.curve_radius(s).is_some() && !self.is_window(id);
-        self.bounds.shaped(curved)
+        self.bounds.shaped(self.curve_of(id, s).is_some())
     }
 
     /// The bounds for monitor `id` at `was`, seen from `head`: loosened as far as it
@@ -46,6 +45,7 @@ impl World {
     pub(in super::super) fn in_resize(&self) -> bool {
         self.apart.on()
             && (self.resizing.is_some()
+                || self.bending.is_some()
                 || (0..2).any(|i| {
                     self.grabs[i].held.is_some_and(|h| h.display().is_some())
                         && (self.resizes_in(i) || self.grabs[i].paused)
@@ -101,8 +101,7 @@ impl World {
         );
         let own = |k| self.physical().iter().any(|p| p.0 == k);
         let held = |k| self.held_by_other(k, slot).is_some();
-        let radius = self.curve_radius(s);
-        let curve = |k| radius.filter(|_| !self.is_window(k));
+        let curve = |k| self.curve_of(k, s);
         if apart.sync(&self.placements, self.standing(), seen, own, held, curve) {
             self.full = None;
         }
@@ -156,13 +155,18 @@ impl World {
                     } else if let Some(i) = self.held_by_other(k, slot) {
                         let sized = self.resizes_in(i);
                         Role::Held { sized }
+                    } else if self.pinned.contains(&k) {
+                        Role::Held { sized: false }
                     } else {
                         Role::Free
                     }
                 },
-                |home, p, aspect, curved| {
-                    let bounds = self.bounds.shaped(curved).loosened_for(home, aspect, eye);
-                    layout::within(p, aspect, eye, self.floor, &bounds)
+                |home, p, aspect, bend| {
+                    let bounds = self
+                        .bounds
+                        .shaped(bend.is_some())
+                        .loosened_for(home, aspect, eye);
+                    layout::within(p, aspect, eye, self.floor, &bounds, bend)
                 },
                 begin,
             )
@@ -302,6 +306,40 @@ impl World {
         stuck
     }
 
+    /// Each monitor of `depths` (a PC screen, the monitor seen over it) that hides a PC
+    /// screen that shows, made as large as fits with the two seen apart (see
+    /// [`World::as_large_as_fits`]), the deepest first. True where one got smaller.
+    pub(in super::super) fn smaller_for_pc(
+        &mut self,
+        s: &Settings,
+        depths: &[layout::Allowed<DisplayKey>],
+    ) -> bool {
+        let mut pairs: Vec<&layout::Allowed<DisplayKey>> = depths
+            .iter()
+            .filter(|d| self.streams(d.0) && !depths.iter().any(|o| o.0 == d.1))
+            .collect();
+        pairs.sort_unstable_by(|a, b| b.2.total_cmp(&a.2));
+        // The PC screens stay where they are, as if held: it is the monitor that gets
+        // smaller, not they that go.
+        self.pinned = pairs.iter().map(|p| p.0).collect();
+        let mut smaller = false;
+        for &&(pc, mine, ..) in &pairs {
+            let Some(at) = self.placements.get(&mine).copied() else {
+                continue;
+            };
+            self.look_round(s, None);
+            self.apart.keep_apart(mine, pc, 0.0);
+            self.as_large_as_fits(mine, None, at);
+            self.apart.end();
+            smaller |= self
+                .placements
+                .get(&mine)
+                .is_some_and(|p| p.width < at.width);
+        }
+        self.pinned.clear();
+        smaller
+    }
+
     /// Monitor `id` at `at`, or where there is no room for it as large as there is.
     fn as_large_as_fits(&mut self, id: DisplayKey, slot: Option<usize>, at: Placement) {
         // Two that cut into each other since before the resize and cannot be put apart
@@ -421,6 +459,9 @@ impl World {
 
     /// The other hand took hold of monitor `id` too: both resize it. Its width then.
     pub fn resize_start(&mut self, id: DisplayKey) -> Option<f32> {
+        if self.bending.is_some() {
+            return None;
+        }
         let width = self.placements.get(&id)?.width;
         self.resizing = Some(id);
         self.resized(id);

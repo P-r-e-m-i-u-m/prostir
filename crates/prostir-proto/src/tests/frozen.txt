@@ -4,7 +4,9 @@
 5865eb00f29f915c82b6c64360fd862e061ad0d3ae4b7a9101bcf168979fc284  PROTOCOL.md: the example of Scene
 adf595e9e838519a4848bbfb904bcf7fab0cdeac0b260d067f7c7c673bafe6b0  PROTOCOL.md: the pairing's test vectors
 c8b16b6e1c1480bf76c7e7d4692c02382c18876900dc1b67a31fbd2d204c7ea5  crates/prostir-client/tests/samples/0.2.0/keyboard.txt
+d1f9d52a51be31c641c6421318ac74b0b907840bc84463774a523b4e4306d830  crates/prostir-client/tests/samples/0.2.0/layout-bends.txt
 7186109b0a2ac2eebbe237f6ab4c28082593bfdafe7e3d24deeccd3b304914d8  crates/prostir-client/tests/samples/0.2.0/layout.txt
+6931f3532e337011ed6a3dab2426a1577b4bfea0b2c35e509dfbcad164107918  crates/prostir-client/tests/samples/0.2.0/profiles-bends.txt
 f50ec163221544473a2641279da8fd70893b054268e3a2f2339f69752c8c4104  crates/prostir-client/tests/samples/0.2.0/profiles.txt
 e5ca68d785da2531b006f49e6f6d7d3e6e071a51b020ef34d99e596939eb57b7  crates/prostir-client/tests/samples/0.2.0/settings-mouse-hand.txt
 ee85c855e21644c5c85ef19e5d82c2c3acc6b794bb9136866f2a24042b796efb  crates/prostir-client/tests/samples/0.2.0/settings.txt

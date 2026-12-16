@@ -19,8 +19,8 @@ use crate::m;
 use crate::rows::rows_of;
 use crate::size::Size;
 use crate::space::{
-    Face, Frame, Monitor, PixelSize, Placement, Seen, azimuth, covers, cut, in_view, seen_local,
-    unwrap,
+    Bend, Face, Frame, Monitor, PixelSize, Placement, Seen, azimuth, covers, cut, in_view,
+    seen_local, unwrap,
 };
 use crate::view::Room;
 
@@ -37,16 +37,17 @@ const AROUND: f64 = 340.0 * std::f64::consts::PI / 180.0;
 /// bottom one, nearest the gaze, only when no row has room for it. A new row is the
 /// user's to make, by hand: one looks at the menu or a monitor when adding, not where
 /// the new one should go. `rows`: the rows if known (else worked out from what is
-/// seen). Nothing else moves.
+/// seen). Nothing else moves. It is curved as `limits.curve` says, each of the others
+/// as `bend_of` says, for what goes through what in the room.
 pub fn place_new<K: Copy + Ord>(
     monitors: &[Monitor<K>],
     frame: &Frame,
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    (limits, bend_of): (&Limits, &dyn Fn(K) -> Option<Bend>),
 ) -> Placement {
-    place_within(monitors, frame, gaze, px, rows, limits, MAX_ONE)
+    place_within(monitors, frame, gaze, px, rows, (limits, bend_of), MAX_ONE)
 }
 
 /// [`place_new`] with a monitor too wide for a row's circle standing on the wider one
@@ -58,7 +59,7 @@ pub fn place_within<K: Copy + Ord>(
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    limits: (&Limits, &dyn Fn(K) -> Option<Bend>),
     one: f32,
 ) -> Placement {
     match choose(monitors, frame, gaze, px, rows, limits, (one, SLACK, false)) {
@@ -80,7 +81,7 @@ pub fn place_in_view_within<K: Copy + Ord>(
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    limits: (&Limits, &dyn Fn(K) -> Option<Bend>),
     one: f32,
     slack: f64,
 ) -> Option<Placement> {
@@ -95,7 +96,7 @@ fn choose<K: Copy + Ord>(
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    (limits, bend_of): (&Limits, &dyn Fn(K) -> Option<Bend>),
     (one, slack, in_view_only): (f32, f64, bool),
 ) -> Option<Placement> {
     if monitors.is_empty() {
@@ -156,11 +157,11 @@ fn choose<K: Copy + Ord>(
         }
         let height = p.width * px.aspect();
         let mine = p.corners(height);
-        let face = Face::shown(*p, height, limits.curve);
+        let face = Face::shown(*p, height, limits.curve.map(Bend::Radius));
         // Seen apart by a hair is not enough: nearer the eye than its neighbour, a
         // monitor seen next to it can still go through it in the room (as drawn).
-        if local.iter().any(|(_, o, oh)| {
-            covers(&o.corners(*oh), &mine, slack) || cut(&Face::shown(*o, *oh, limits.curve), &face)
+        if local.iter().any(|(k, o, oh)| {
+            covers(&o.corners(*oh), &mine, slack) || cut(&Face::shown(*o, *oh, bend_of(*k)), &face)
         }) || (in_view_only && !in_view(p))
         {
             return false;

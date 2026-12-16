@@ -805,23 +805,85 @@ fn cuts(a: &Placement, ah: f32, b: &Placement, bh: f32) -> bool {
     }
 }
 
-/// The radius of the cylinder a curved monitor `width` wide is drawn on, for the
-/// arrangement's `curve` radius (the same as the headset draws it): at least
-/// `width / sqrt(3)`, so its arc spans no more than [`MOST_ARC`]. A monitor that wide
-/// for its curve is drawn on a wider cylinder, flatter.
-pub fn arc_radius(width: f32, curve: f32) -> f32 {
-    curve.max(width / 3f32.sqrt())
-}
-
 /// The most a curved monitor's arc spans (120 degrees, the owner's limit): wider, a
 /// monitor would curl round the eye (5120 px on "Strong" was nearly half a cylinder,
 /// its middle 1.2 m behind its edges).
 pub const MOST_ARC: f32 = 2.0 * std::f32::consts::FRAC_PI_3;
 
+/// Less than this (4 degrees) a monitor's own bend is flat: the hand need not find
+/// zero (the headset tells it apart with a short buzz of the controller), and an
+/// angle so small read from a file is flat too, not a cylinder a thousand times as
+/// wide as the monitor.
+pub const SNAPS_FLAT: f32 = 4.0 * std::f32::consts::PI / 180.0;
+
+/// An arc this short (radians, a twentieth of a degree) is drawn flat: the cylinder
+/// would be hundreds of metres wide, and its bow less than a tenth of a millimetre on
+/// a monitor a metre wide.
+pub const FLATTEST_ARC: f32 = 0.001;
+
+/// How a monitor is curved round its up axis, whatever its width: the picture is laid
+/// along the arc, as long as it is wide (see [`Face::shown`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Bend {
+    /// On a cylinder of this radius (metres), the arrangement's curve: a wider monitor
+    /// goes further round it, but never past [`MOST_ARC`] (a wider one is drawn on a
+    /// wider cylinder, flatter).
+    Radius(f32),
+    /// Round this angle (radians, at most [`MOST_ARC`]) however wide it is made: the
+    /// monitor's own bend, which keeps its shape as it is resized or the arrangement
+    /// is scaled round the eye.
+    Angle(f32),
+}
+
+impl Bend {
+    /// The radius of the cylinder a monitor `width` wide (along its arc) is drawn on.
+    /// Infinite where its arc is no arc at all.
+    pub fn radius(self, width: f32) -> f32 {
+        match self {
+            Self::Radius(r) => r.max(width / MOST_ARC),
+            Self::Angle(a) => width / a.min(MOST_ARC),
+        }
+    }
+
+    /// How far round its cylinder a monitor `width` wide goes (radians).
+    pub fn angle(self, width: f32) -> f32 {
+        match self {
+            Self::Radius(r) => (width / r).min(MOST_ARC),
+            Self::Angle(a) => a.min(MOST_ARC),
+        }
+    }
+
+    /// How wide along its arc a monitor is whose chord, as [`Face::shown`] draws it,
+    /// is `chord` wide: the chord the other way round.
+    pub fn arc_of_chord(self, chord: f32) -> f32 {
+        // At a set angle the chord is a set share of the arc.
+        let at_angle = |a: f32| {
+            if a < FLATTEST_ARC {
+                chord
+            } else {
+                chord * (a / 2.0) / m::sin(a / 2.0)
+            }
+        };
+        match self {
+            Self::Angle(a) => at_angle(a.min(MOST_ARC)),
+            // Up to the widest arc the cylinder allows, on it; wider, on a wider one at
+            // that angle.
+            Self::Radius(r) if chord < 2.0 * r * m::sin(MOST_ARC / 2.0) => {
+                let width = 2.0 * r * m::asin(chord / (2.0 * r));
+                if width / r < FLATTEST_ARC {
+                    chord
+                } else {
+                    width
+                }
+            }
+            Self::Radius(_) => at_angle(MOST_ARC),
+        }
+    }
+}
+
 /// A monitor's face in the room: its flat chord (`at`, `height` high) and, when curved,
-/// the radius of the cylinder it is drawn on, as drawn (see [`arc_radius`]). The chord
-/// is what is seen from the eye and how the layout lines monitors up; the room's rule
-/// that none cuts into another takes the face as drawn (see [`cut`]).
+/// the radius of the cylinder it is drawn on, as drawn (see [`Face::shown`]). The room's
+/// rule that none cuts into another takes the face as drawn (see [`cut`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Face {
     pub at: Placement,
@@ -839,14 +901,55 @@ impl Face {
         }
     }
 
-    /// A face as it is shown: curved on the cylinder of [`arc_radius`] for the
-    /// arrangement's `curve` radius, flat without one.
-    pub fn shown(at: Placement, height: f32, curve: Option<f32>) -> Self {
+    /// The face of a picture placed at `at` (`at.width` the picture's width, along its
+    /// arc when curved, `at.position` its middle), as it is shown: flat without a
+    /// `bend`. Curved, its arc is as long as the picture is wide, so the picture is not
+    /// stretched; its middle stays where the picture's is, and its edges come in and
+    /// towards the eye, along the normal: bending a monitor pushes nothing aside.
+    pub fn shown(at: Placement, height: f32, bend: Option<Bend>) -> Self {
+        let Some(bend) = bend.filter(|b| b.angle(at.width) >= FLATTEST_ARC) else {
+            return Self::flat(at, height);
+        };
+        let r = bend.radius(at.width);
+        let half = bend.angle(at.width) / 2.0;
+        // The bow behind the chord, `r (1 - cos half)`, written so it keeps its bits
+        // for small angles.
+        let bow = 2.0 * r * m::powi(m::sin(half / 2.0), 2);
+        let chord = Placement {
+            position: at.position + at.normal() * bow,
+            rotation: at.rotation,
+            width: 2.0 * r * m::sin(half),
+        };
         Self {
-            at,
+            at: chord,
             height,
-            radius: curve.map(|c| arc_radius(at.width, c)),
+            radius: Some(r),
         }
+    }
+
+    /// The picture whose face, drawn curved as `bend` says, has `chord` for its chord:
+    /// [`Face::shown`] the other way round (its middle back behind the chord by the
+    /// bow, as long along its arc as that chord takes).
+    pub fn picture_of(chord: Placement, bend: Option<Bend>) -> Placement {
+        let Some(bend) = bend else {
+            return chord;
+        };
+        let picture = Placement {
+            width: bend.arc_of_chord(chord.width),
+            ..chord
+        };
+        let drawn = Self::shown(picture, 0.0, Some(bend)).at;
+        Placement {
+            position: chord.position - (drawn.position - picture.position),
+            ..picture
+        }
+    }
+
+    /// The face of a picture whose chord, drawn curved as `bend` says, is `chord`
+    /// (see [`Face::picture_of`]): for rules that take each monitor by the edges the
+    /// eye sees, the chord, and the room's rule by its face as drawn.
+    pub fn drawn(chord: Placement, height: f32, bend: Option<Bend>) -> Self {
+        Self::shown(Self::picture_of(chord, bend), height, bend)
     }
 
     /// The same face made `by` larger on every side (smaller where `by` is negative):
@@ -956,6 +1059,78 @@ mod tests {
             position: Vec3::new(x, 0.0, z),
             rotation: Quat::from_rotation_y(yaw),
             width,
+        }
+    }
+
+    /// A picture bent from flat to [`MOST_ARC`], anywhere, turned any way: its arc
+    /// stays as long as it is wide, the middle of the arc stays where the picture's
+    /// middle is, and the ends of the arc move only towards the eye along the normal
+    /// and inwards along the picture, never past where the flat edges stood. From the
+    /// chord drawn, [`Face::picture_of`] finds the picture again.
+    #[test]
+    fn a_bend_keeps_the_arc_and_its_middle() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 40) as f32 / (1u64 << 24) as f32
+        };
+        for _ in 0..2000 {
+            let at = Placement {
+                position: Vec3::new(next() * 4.0 - 2.0, next() * 2.0, -0.3 - next() * 3.0),
+                rotation: Quat::from_euler(
+                    glam::EulerRot::YXZ,
+                    next() * 6.0 - 3.0,
+                    next() * 2.0 - 1.0,
+                    next() * 0.6 - 0.3,
+                ),
+                width: 0.1 + next() * 2.5,
+            };
+            let height = at.width * 0.5625;
+            let flat = Face::shown(at, height, None);
+            assert_eq!(flat.radius, None);
+            let mut was = flat;
+            for step in 1..=24 {
+                let angle = MOST_ARC * step as f32 / 24.0;
+                let face = Face::shown(at, height, Some(Bend::Angle(angle)));
+                let r = face.radius.expect("curved");
+                let arc = r * angle;
+                assert!(
+                    (arc - at.width).abs() < 1e-4 * at.width.max(1.0),
+                    "{arc} {at:?}"
+                );
+                // The middle of the arc: the chord's middle, back along the normal by the bow.
+                let middle = face.at.position - face.at.normal() * (r - r * m::cos(angle / 2.0));
+                assert!(middle.distance(at.position) < 1e-4, "{middle} {at:?}");
+                // The chord's ends: inwards along the picture, forward along the normal,
+                // further with each step.
+                let along = |f: &Face| {
+                    let to = f.at.position - at.position;
+                    (
+                        to.dot(at.rotation * Vec3::X),
+                        to.dot(at.normal()),
+                        f.at.width,
+                    )
+                };
+                let (x, out, chord) = along(&face);
+                let (_, was_out, was_chord) = along(&was);
+                assert!(x.abs() < 1e-4 && out >= was_out - 1e-5, "{out} {was_out}");
+                assert!(chord <= was_chord + 1e-5 && chord <= at.width, "{chord}");
+                // And back from the chord to the picture.
+                for bend in [Bend::Angle(angle), Bend::Radius(at.width / angle)] {
+                    let back = Face::picture_of(Face::shown(at, height, Some(bend)).at, Some(bend));
+                    assert!(
+                        (back.width - at.width).abs() < 2e-4 * at.width.max(1.0),
+                        "{back:?}"
+                    );
+                    assert!(
+                        back.position.distance(at.position) < 2e-4,
+                        "{back:?} {at:?}"
+                    );
+                }
+                was = face;
+            }
         }
     }
 

@@ -108,15 +108,23 @@ impl World {
         larger.sort_unstable();
         let group = self.placed_group();
         let at = (self.center, self.tilt);
-        let (wall, curve) = (s.preset == Preset::Wall, self.curve_radius(s));
+        let wall = s.preset == Preset::Wall;
+        // Not `self.curves`: the places change while it is asked.
+        let curves = super::Curves {
+            supported: self.curve_supported,
+            screens: &self.screens,
+            bends: &self.bends,
+            menu: self.menu_radius(s),
+        };
+        let bend_of = |k| curves.of(k);
         for id in larger {
-            layout::make_room(&mut self.placements, &back, at, wall, &group, id, curve);
+            layout::make_room(&mut self.placements, &back, at, wall, &group, id, &bend_of);
         }
         let in_the_way: Vec<DisplayKey> = added
             .iter()
             .filter(|&&(id, w, h)| {
                 self.placements.get(&id).is_some_and(|p| {
-                    layout::covers_any(&self.placements, &back, id, (w, h), p, (at, curve))
+                    layout::covers_any(&self.placements, &back, id, (w, h), p, (at, &bend_of))
                 })
             })
             .map(|m| m.0)

@@ -70,6 +70,8 @@ impl Model {
             Action::Curve(curve) => {
                 self.settings.curve = curve;
                 self.saves.mark(persist::File::Settings);
+                // Chosen in the menu, the curve is every monitor's: none keeps its own.
+                self.world.clear_bends();
                 // Flat it hangs tilted, curved it continues the cylinder.
                 self.world.curve_chosen(&self.settings);
             }

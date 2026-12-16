@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use glam::{Vec2, Vec3};
+use prostir_layout::space::Bend;
 use prostir_proto::state::caps;
 
 use super::{By, Effect, Model, SystemCmd};
@@ -25,11 +26,9 @@ impl Model {
         })
     }
 
-    /// The cylinder monitor `id` is drawn on (none: flat).
-    fn curve_of(&self, id: DisplayKey) -> Option<f32> {
-        self.world
-            .curve_radius(&self.settings)
-            .filter(|_| !self.world.is_window(id))
+    /// How monitor `id` is curved (none: flat).
+    fn curve_of(&self, id: DisplayKey) -> Option<Bend> {
+        self.world.curve_of(id, &self.settings)
     }
 
     /// What stands in the room now, as a recording of the input keeps it.

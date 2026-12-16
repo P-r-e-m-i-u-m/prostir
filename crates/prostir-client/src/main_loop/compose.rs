@@ -501,8 +501,7 @@ fn monitor(
         image_array_index: 0,
     };
     let Quad { at: p, height } = m.quad;
-    if let Some(radius) = m.curve {
-        let c = Cylinder::new(&p, radius);
+    if let Some(c) = Cylinder::of(&p, m.curve) {
         cylinders.push(xr::sys::CompositionLayerCylinderKHR {
             ty: xr::sys::CompositionLayerCylinderKHR::TYPE,
             next,

@@ -703,7 +703,7 @@ fn a_wide_monitor_waits_where_it_covers_nothing() {
             k(4),
             WIDE,
             &waiting.place,
-            (at, None)
+            (at, &|_| None)
         ),
         "the placeholder covers none of the three"
     );
@@ -957,7 +957,7 @@ fn the_preset_never_makes_a_monitor_smaller_than_the_standard_size() {
     for lid in [false, true] {
         let (sim, standard) = (start(Some(25.0), lid), start(None, lid));
         for (n, w) in [(1, 2560), (2, 2560), (3, 1440)] {
-            let was = clarity::shown(&standard.place(k(n)), w, Vec3::ZERO, None, 25.0);
+            let was = clarity::shown(&standard.place(k(n)), w, Vec3::ZERO, 25.0);
             let now = scale_of(&sim, n);
             assert!(now >= was - 1e-3, "{lid} {n}: {now}, standard {was}");
             assert!(lid || (0.9..1.0).contains(&now), "{n}: {now}");
@@ -981,6 +981,7 @@ fn a_monitor_placed_by_hand_is_left_as_it_is() {
         laid.clone(),
         &sizes,
         ((Vec3::ZERO, 0.0), layout::RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     let mut text = String::new();
@@ -1102,6 +1103,7 @@ fn a_standard_desk_from_the_file_keeps_the_standard_size() {
         laid,
         &sizes,
         ((Vec3::ZERO, 0.0), layout::RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     let mut text = String::new();
@@ -1416,8 +1418,12 @@ fn pcs_hidden(
             let share = monitors
                 .iter()
                 .map(|&(m, mpx)| {
+                    // By its chord as drawn: the edges the eye sees.
                     let q = sim.place(k(m));
-                    property::hidden_by(eye, (&p, height(&p, px)), (&q, height(&q, mpx)))
+                    let qh = height(&q, mpx);
+                    let bend = sim.world.curve_of(k(m), &sim.s);
+                    let q = Face::shown(q, qh, bend).at;
+                    property::hidden_by(eye, (&p, height(&p, px)), (&q, qh))
                 })
                 .fold(0.0, f32::max);
             (n, share)

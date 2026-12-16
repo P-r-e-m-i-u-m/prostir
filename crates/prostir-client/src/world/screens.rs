@@ -14,13 +14,15 @@ use crate::{clarity, layout};
 use glam::Vec2;
 use glam::Vec3;
 use log::info;
+use prostir_layout::space::{Bend, Face};
 use prostir_proto::state::ReqId;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use super::grabs::Fitted;
 #[cfg(feature = "preview")]
 use super::shown_at;
-use super::{Adding, Kind, PLACEHOLDER_FOR, World, listed, stream, streams, window};
+use super::{Adding, Curves, Kind, PLACEHOLDER_FOR, World, listed, stream, streams, window};
 
 impl World {
     // ---- Laying out ----
@@ -149,23 +151,10 @@ impl World {
     /// bad place, and how deep the group is seen into the monitors there is allowed
     /// from then on (said in the log).
     pub(super) fn clear_pc_group(&mut self, s: &Settings) {
-        let group = self.group_places(s);
-        if !group.iter().any(|g| self.placements.contains_key(&g.0)) {
+        let Some((cleared, work)) = self.pc_cleared(s) else {
             return;
-        }
-        let others = self.pc_obstacles();
-        let clear = layout::Clear {
-            group: &group,
-            others: &others,
-            base: &self.pc_base,
-            frame: layout::frame(self.center, self.tilt),
-            floor: self.floor,
-            bounds: self.bounds,
-            limits: self.pc_limits,
-            curve: self.curve_radius(s),
         };
-        let mut work = 0;
-        let cleared = layout::clear_group(&clear, &mut work);
+        let group = self.group_places(s);
         let turn = match cleared {
             layout::Cleared::Stays => return,
             layout::Cleared::Moved(t) => {
@@ -173,6 +162,32 @@ impl World {
                 Some(t)
             }
             layout::Cleared::Least(t, depths) => {
+                // Just after the curves changed: the monitors in the way bend no further
+                // than leaves the displays room, and they are cleared again.
+                if let Some(from) = self.curve_from.take() {
+                    // The monitors in the way and the whole group, which curves too.
+                    let ids: Vec<DisplayKey> = depths
+                        .iter()
+                        .map(|d| d.1)
+                        .chain(group.iter().map(|g| g.0))
+                        .collect();
+                    // Room for the displays, and the monitors bent less cut into nothing.
+                    let room = |w: &mut Self| {
+                        !w.cuts_any(s, &ids)
+                            && w.pc_cleared(s)
+                                .is_none_or(|c| !matches!(c.0, layout::Cleared::Least(..)))
+                    };
+                    let changed = match self.fit_many(s, &ids, (from.fit, &from.before), &room) {
+                        Fitted::Bent => true,
+                        // The others' room-making left no shape to start from.
+                        Fitted::NoStart => self.curve_fallback(s, &from, &ids, &room),
+                        Fitted::Nothing => false,
+                    };
+                    if changed {
+                        self.save_layout();
+                        return self.clear_pc_group(s);
+                    }
+                }
                 log::warn!(
                     "no room for the PC's displays clear of the monitors ({work} looks): \
                      {} pairs seen into each other",
@@ -192,16 +207,43 @@ impl World {
         }
     }
 
+    /// Where the PC's own displays are to go to be clear of the monitors, and how many
+    /// places were looked at; none when none of them is placed.
+    fn pc_cleared(&self, s: &Settings) -> Option<(layout::Cleared<DisplayKey>, usize)> {
+        let group = self.group_places(s);
+        if !group.iter().any(|g| self.placements.contains_key(&g.0)) {
+            return None;
+        }
+        let others = self.pc_obstacles(s);
+        let curves = self.curves(s);
+        let clear = layout::Clear {
+            group: &group,
+            others: &others,
+            base: &self.pc_base,
+            frame: layout::frame(self.center, self.tilt),
+            floor: self.floor,
+            bounds: self.bounds,
+            limits: self.pc_limits,
+            bend_of: &|k| curves.of(k),
+        };
+        let mut work = 0;
+        let cleared = layout::clear_group(&clear, &mut work);
+        Some((cleared, work))
+    }
+
     /// What the PC's own displays are put clear of: every monitor placed whose height
     /// is known, those of the main PC that will stream soon too (placed, not failed:
-    /// after a switch). Not window panels, the menu nor the keyboard.
-    fn pc_obstacles(&self) -> Vec<(DisplayKey, Placement, f32)> {
+    /// after a switch). Not window panels, the menu nor the keyboard. Each by its
+    /// chord as drawn, the edges the eye sees (see `space::Face::drawn`).
+    fn pc_obstacles(&self, s: &Settings) -> Vec<(DisplayKey, Placement, f32)> {
+        let curves = self.curves(s);
         let mut out: Vec<(DisplayKey, Placement, f32)> = self
             .lineup
             .iter()
             .filter_map(|m| {
                 let p = *self.placements.get(&m.0)?;
-                Some((m.0, p, p.width * m.2 as f32 / m.1.max(1) as f32))
+                let h = p.width * m.2 as f32 / m.1.max(1) as f32;
+                Some((m.0, Face::shown(p, h, curves.of(m.0)).at, h))
             })
             .collect();
         let main = self.pc();
@@ -228,7 +270,8 @@ impl World {
     /// the arrangement is made anew.
     pub(super) fn pc_depths_now(&self, s: &Settings) -> Vec<layout::Allowed<DisplayKey>> {
         let group = self.group_places(s);
-        let others = self.pc_obstacles();
+        let others = self.pc_obstacles(s);
+        let curves = self.curves(s);
         layout::seen_depths(&layout::Clear {
             group: &group,
             others: &others,
@@ -237,7 +280,7 @@ impl World {
             floor: self.floor,
             bounds: self.bounds,
             limits: self.pc_limits,
-            curve: self.curve_radius(s),
+            bend_of: &|k| curves.of(k),
         })
     }
 
@@ -251,16 +294,18 @@ impl World {
             .collect()
     }
 
-    /// Where each of `monitors` that has a place stands, and how high it is.
+    /// Where each of `monitors` that has a place stands, how high it is, and how it is
+    /// curved.
     pub(super) fn placed_heights(
         &self,
+        s: &Settings,
         monitors: &[(DisplayKey, u32, u32)],
-    ) -> Vec<(Placement, f32)> {
+    ) -> Vec<(Placement, f32, Option<Bend>)> {
         monitors
             .iter()
             .filter_map(|m| {
                 let p = *self.placements.get(&m.0)?;
-                Some((p, self.height_at(m.0, &p)?))
+                Some((p, self.height_at(m.0, &p)?, self.curve_of(m.0, s)))
             })
             .collect()
     }
@@ -303,6 +348,10 @@ impl World {
             self.sized,
         ));
         self.placements.extend(laid);
+        // The preset lays the pictures out by their arcs: a curved one's edges come
+        // towards the eye, and may go into a neighbour nearer than it; put apart as
+        // drawn once nothing is held.
+        self.recurve |= self.any_curved(s);
         self.drop_waiting_places();
         self.pc_clear_due = true;
         self.pc_base.clear();
@@ -323,6 +372,9 @@ impl World {
     /// Another curve was chosen: flat, the PC's own displays hang tilted, curved they
     /// continue the cylinder.
     pub fn curve_chosen(&mut self, s: &Settings) {
+        // As it stood and was drawn before (the first choice since the curves were put
+        // apart), for the fit (see `World::fit_many`).
+        self.remember_curve();
         if !self.cinema {
             self.place_physical(s);
         }
@@ -367,7 +419,7 @@ impl World {
                             m.0,
                             (m.1, m.2),
                             &a.place,
-                            ((self.center, self.tilt), self.curve_radius(s)),
+                            ((self.center, self.tilt), &|k| self.curve_of(k, s)),
                         ) =>
                 {
                     (a.place, false)
@@ -431,7 +483,7 @@ impl World {
             return (place, false);
         }
         let waits = layout::place_waiting(
-            &self.placements,
+            (&self.placements, &|k| self.curve_of(k, s)),
             &self.sizes,
             size,
             self.center,
@@ -454,7 +506,7 @@ impl World {
         any: bool,
     ) -> (Placement, bool) {
         layout::place_in_view(
-            &self.placements,
+            (&self.placements, &|k| self.curve_of(k, s)),
             &self.sizes,
             size,
             self.center,
@@ -467,12 +519,12 @@ impl World {
     }
 
     /// The circle new monitors go on, how large they are made, and the cylinder they
-    /// are drawn on.
+    /// are drawn on: the menu's curve, which a new monitor follows.
     fn circle(&self, s: &Settings) -> layout::Circle {
         layout::Circle {
             radius: self.radius,
             sizes: self.sized,
-            curve: self.curve_radius(s),
+            curve: self.menu_radius(s),
         }
     }
 
@@ -483,7 +535,13 @@ impl World {
     pub(super) fn make_room_for(&mut self, s: &Settings, id: DisplayKey) {
         self.pc_clear_due = true;
         let group = self.placed_group();
-        let curve = self.curve_radius(s);
+        // Not `self.curves`: the places change while it is asked.
+        let curves = Curves {
+            supported: self.curve_supported,
+            screens: &self.screens,
+            bends: &self.bends,
+            menu: self.menu_radius(s),
+        };
         layout::make_room(
             &mut self.placements,
             &self.sizes,
@@ -491,7 +549,7 @@ impl World {
             s.preset == Preset::Wall,
             &group,
             id,
-            curve,
+            &|k| curves.of(k),
         );
     }
 
@@ -544,6 +602,7 @@ impl World {
                 .map(|(id, p)| (*id, *p)),
             &self.placed_for,
             (self.center, self.radius, self.tilt),
+            &self.bends,
             self.cinema,
         );
         if kept {
@@ -560,6 +619,10 @@ impl World {
         self.placements.retain(|id, _| window(screens, *id));
         self.placements.extend(saved.placements);
         self.placed_for = saved.sizes;
+        if saved.bends != self.bends {
+            self.bends = saved.bends;
+            self.recurve = true;
+        }
         self.radius = saved.radius.unwrap_or(layout::RADIUS);
         // A desk never kept (none saved yet) keeps the tilt of the preset.
         if saved.center.is_some() {
@@ -611,7 +674,7 @@ impl World {
                 let (w, _) =
                     stream(&self.screens, *id).or_else(|| self.placed_for.get(id).copied())?;
                 let per_pixel = p.width / w.max(1) as f32;
-                Some((per_pixel, clarity::shown(p, w, eye, None, ppd)))
+                Some((per_pixel, clarity::shown(p, w, eye, ppd)))
             })
             .collect();
         if standing.is_empty() {

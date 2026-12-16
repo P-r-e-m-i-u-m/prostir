@@ -53,11 +53,11 @@ impl World {
             self.make_room_for(s, new);
             self.further_into_view(s, &[]);
         }
-        let (eye, curve) = (self.center.0, self.curve_radius(s));
+        let eye = self.center.0;
         let at = |k: DisplayKey, w: u32, h: u32| {
             let p = self.placements.get(&k)?;
             let height = p.width * h as f32 / w.max(1) as f32;
-            Some((p, height, clarity::shown(p, w, eye, curve, ppd)))
+            Some((p, height, clarity::shown(p, w, eye, ppd)))
         };
         let added = at(new, size.0, size.1).map(|(place, height, p)| {
             let mut added = IfAdded {

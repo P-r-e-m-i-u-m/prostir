@@ -5,8 +5,8 @@
 //! These are methods of [`World`], whose fields are in the `world` module.
 
 use super::super::{
-    FirstCuts, Kind, STEP_WORK, World, anchor_at, listed, lying_flat, moved_along, shown_at,
-    stream, window,
+    Curves, FirstCuts, Kind, STEP_WORK, World, anchor_at, listed, lying_flat, moved_along,
+    shown_at, stream, window,
 };
 use crate::ids::{DisplayKey, Thing};
 use crate::layout;
@@ -14,7 +14,7 @@ use crate::layout::{Placement, Rule};
 use crate::settings::{Drag, Preset, Settings};
 use glam::{Quat, Vec2, Vec3};
 use prostir_layout::space;
-use prostir_layout::space::Face;
+use prostir_layout::space::{Bend, Face};
 use std::collections::BTreeMap;
 
 /// Two of a piece by their places in it, how deep they cut when first looked at, and
@@ -145,8 +145,12 @@ impl World {
         /// Pairs whose balls may come this near are looked at closely too: two faces
         /// folded edge to edge may be a centimetre apart (`space::cut`).
         const BEYOND: f32 = 0.02;
-        let curve = self.curve_radius(s);
-        if curve.is_none() || after.width == before.width {
+        // Bent round their own angles, they keep their shapes as they are scaled, and
+        // cut into nothing they did not; on the menu's cylinder, which stays, they may.
+        let curves = self.curves(s);
+        let on_cylinder = |k| matches!(curves.of(k), Some(Bend::Radius(_)));
+        let any = on_cylinder(id) || self.sizes.iter().any(|m| along(m.0) && on_cylinder(m.0));
+        if !any || after.width == before.width {
             return (after, 0);
         }
         let piece: Vec<(DisplayKey, Placement, f32)> = self
@@ -386,7 +390,7 @@ impl World {
             } else {
                 bounds
             };
-            layout::within(&p, aspect, head, self.floor, &bounds)
+            layout::within(&p, aspect, head, self.floor, &bounds, self.curve_of(*f, s))
                 && !self.worse_for(s, *f, (&at_first, &p), aspect, head, along)
         })
     }
@@ -461,9 +465,16 @@ impl World {
             && !self.is_window(id)
             && self.streams(id)
         {
+            // Not `self.curves`: the magnet's memory changes while it is asked.
+            let curves = Curves {
+                supported: self.curve_supported,
+                screens: &self.screens,
+                bends: &self.bends,
+                menu: self.menu_radius(s),
+            };
             layout::glued_group(
                 &self.placements,
-                &self.sizes,
+                (&self.sizes, &|k| curves.of(k)),
                 self.center.0,
                 id,
                 &mut self.stick,
@@ -591,28 +602,43 @@ impl World {
 
     /// The magnet for `id` with `followers` going along, its neighbour's size as
     /// `size_from` says (see `layout::stick_group`).
-    fn stick_among(
+    pub(super) fn stick_among(
         &mut self,
         s: &Settings,
         id: DisplayKey,
         followers: &[DisplayKey],
         size_from: Option<&[DisplayKey]>,
     ) -> Option<layout::Stick<DisplayKey>> {
-        // Lying down the monitors are a tilted band the presets keep exact; window
-        // panels float on their own.
-        if self.cinema
-            || !s.magnet
-            || s.drag == Drag::All
-            || self.tilt != 0.0
-            || self.is_window(id)
-            || !self.streams(id)
-        {
+        if !s.magnet || s.drag == Drag::All {
             return None;
         }
+        self.stick_anyway(s, id, followers, size_from)
+    }
+
+    /// [`World::stick_among`] whatever the magnet and "Drag" say: a seam the app
+    /// closes again (see `World::reglue`). Lying down the monitors are a tilted band
+    /// the presets keep exact; window panels float on their own.
+    pub(in super::super) fn stick_anyway(
+        &mut self,
+        s: &Settings,
+        id: DisplayKey,
+        followers: &[DisplayKey],
+        size_from: Option<&[DisplayKey]>,
+    ) -> Option<layout::Stick<DisplayKey>> {
+        if self.cinema || self.tilt != 0.0 || self.is_window(id) || !self.streams(id) {
+            return None;
+        }
+        // Not `self.curves`: the magnet's memory changes while it is asked.
+        let curves = Curves {
+            supported: self.curve_supported,
+            screens: &self.screens,
+            bends: &self.bends,
+            menu: self.menu_radius(s),
+        };
         if s.preset == Preset::Wall {
             layout::stick_group_on_wall(
                 &self.placements,
-                &self.sizes,
+                (&self.sizes, &|k| curves.of(k)),
                 self.center,
                 id,
                 followers,
@@ -622,7 +648,7 @@ impl World {
         } else {
             layout::stick_group(
                 &self.placements,
-                (&self.sizes, self.curve_radius(s)),
+                (&self.sizes, &|k| curves.of(k)),
                 self.center,
                 id,
                 followers,

@@ -20,6 +20,7 @@ use crate::pending::{PROFILE_STANDS_WITHIN, ProfileSwitch};
 use crate::persist::File;
 use crate::settings::{Drag, Preset, Settings};
 
+mod bend;
 mod catalog;
 mod grabs;
 mod pointing;

@@ -25,7 +25,7 @@ use glam::{Quat, Vec3};
 
 use crate::m;
 use crate::size::{Size, Sizes};
-use crate::space::{PixelSize, Placement, facing, in_view};
+use crate::space::{Bend, PixelSize, Placement, facing, in_view};
 
 /// Distance from the eye to the monitors' edges by default.
 pub const RADIUS: f32 = 1.1;
@@ -652,22 +652,17 @@ pub fn arrange<K: Copy + Ord>(
             -EYE_DROP
         };
         // Curved: the laptop screen continues the cylinder of the monitor above it (on a
-        // cylinder row, and when that monitor fits within its curve, drawn on it; a
-        // wall, or a monitor too wide for its curve, gets the flat hinge).
+        // cylinder row, and when both fit within its curve, drawn on it; a wall, or a
+        // monitor too wide for its curve, gets the flat hinge). The middle of a curved
+        // picture is where it is placed, so on one cylinder the two middles stand one
+        // over the other.
         let curved = curve.zip(anchor).filter(|(factor, (above, _))| {
             let curve = factor * radius;
-            preset != Preset::Wall
-                && above.width / 2.0 < curve * 0.999
-                && crate::space::arc_radius(above.width, curve) <= curve
+            let fits = |width: f32| Bend::Radius(curve).radius(width) <= curve;
+            preset != Preset::Wall && fits(above.width) && fits(w)
         });
-        if let Some((factor, (above, _))) = curved {
-            let curve_radius = factor * radius;
-            let normal = above.rotation * Vec3::Z;
-            let half_above = (above.width / 2.0).min(curve_radius * 0.999);
-            let axis = above.position
-                + normal * (curve_radius * curve_radius - half_above * half_above).sqrt();
-            let half = (w / 2.0).min(curve_radius * 0.999);
-            let mut position = axis - normal * (curve_radius * curve_radius - half * half).sqrt();
+        if let Some((_, (above, _))) = curved {
+            let mut position = above.position;
             position.y = bottom - h / 2.0;
             out.insert(
                 id,

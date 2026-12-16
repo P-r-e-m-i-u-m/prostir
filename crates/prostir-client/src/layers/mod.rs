@@ -59,6 +59,7 @@
 mod tests;
 
 use glam::{Vec2, Vec3};
+use prostir_layout::space::Bend;
 
 use crate::app::{Model, TOAST_WIDTH};
 use crate::clarity::Quality;
@@ -90,8 +91,8 @@ pub struct Quad {
 pub struct Monitor {
     pub id: DisplayKey,
     pub quad: Quad,
-    /// On a cylinder of this radius around the arrangement, in metres; `None`: flat.
-    pub curve: Option<f32>,
+    /// How it is curved (see `space::Face::shown`); `None`: flat.
+    pub curve: Option<Bend>,
     /// How bright: focus dimming, the brightness setting and fading in, together (0
     /// to 1, the colour scale).
     pub bright: f32,
@@ -367,10 +368,9 @@ pub fn plan(model: &Model, hands: &Hands, ready: &impl Ready, plan: &mut Plan) {
     }
     // The monitors: curved ones first, then the flat ones (windows always flat),
     // each group far to near.
-    let curve = world.curve_radius(settings);
     for curved in [true, false] {
         for (at, &(_, id)) in world.draw_list().iter().enumerate() {
-            let on = curve.filter(|_| !world.is_window(id));
+            let on = world.curve_of(id, settings);
             if on.is_some() != curved {
                 continue;
             }
@@ -515,14 +515,14 @@ pub fn plan(model: &Model, hands: &Hands, ready: &impl Ready, plan: &mut Plan) {
 pub const POINTER_SIDE: u32 = prostir_proto::CURSOR_SIDE_MAX as u32;
 
 /// Where a PC's pointer `shown` is drawn over its monitor, which stands at `p`,
-/// `height` high, on a cylinder of `curve` (none: flat), its picture `picture` pixels:
+/// `height` high, curved as `curve` says (none: flat), its picture `picture` pixels:
 /// the whole picture of [`POINTER_SIDE`] the look is at the top left of, its pixels as
 /// large as the monitor's, shifted so the pixel the look points with is over the pixel
 /// of the monitor's picture the PC says; in the plane touching the monitor there.
 pub fn pointer_quad(
     p: &Placement,
     height: f32,
-    curve: Option<f32>,
+    curve: Option<Bend>,
     (w, h): (u32, u32),
     shown: &Shown<'_>,
 ) -> Quad {
@@ -532,7 +532,7 @@ pub fn pointer_quad(
     let uv = Vec2::new(to_middle(shown.uv.x, w), to_middle(shown.uv.y, h));
     let (point, rotation) = image_frame(p, height, curve, uv);
     // Metres a pixel of the picture takes, across (along the arc on a curve) and down.
-    let across = image_width(p, curve) / w.max(1) as f32;
+    let across = image_width(p) / w.max(1) as f32;
     let down = height / h.max(1) as f32;
     let look = shown.look;
     let side = POINTER_SIDE as f32;

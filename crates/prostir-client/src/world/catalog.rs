@@ -4,6 +4,7 @@
 //! These are methods of [`World`]. The fields they work on are in `World` itself, in
 //! the parent module.
 
+use super::grabs::{CurveFrom, Fit};
 use crate::ids::{DisplayKey, PcId, Thing};
 use crate::layout::{DeskMap, Desktop, PixelSize};
 use crate::persist::File;
@@ -616,21 +617,39 @@ impl World {
             self.end_resize(s);
         }
         let still = !self.holding() && !self.in_resize() && !self.cinema && !self.switching();
-        // The curve changed (on, off, another cylinder), or, curved, other displays
-        // show (an arrangement loaded comes before its displays do).
-        let curve = self.curve_radius(s);
-        let others = curve.is_some()
+        // The menu's curve changed (on, off, another cylinder), or monitors were bent
+        // other than by a hand, or, any curved, other displays show (an arrangement
+        // loaded comes before its displays do).
+        let curve = self.menu_radius(s);
+        let curved = curve.is_some() || self.has_own_bends();
+        let others = curved
             && !self
                 .sizes
                 .iter()
                 .map(|m| m.0)
                 .eq(self.curved_among.iter().copied());
-        if still && (curve != self.curved_for || others) {
+        if still && (curve != self.curved_for || others || self.recurve) {
+            let was = self.curved_for;
+            // Another curve, or one chosen again in the menu over monitors bent by hand.
+            let chosen = curve != was || !self.before_curve.is_empty();
+            let bends = self.bends.clone();
             self.curved_for = curve;
+            self.recurve = false;
             self.curved_among = self.sizes.iter().map(|m| m.0).collect();
+            let before = std::mem::take(&mut self.before_curve);
             self.apart_as_curved(s);
+            // Where the others could not make room, the monitor bends no further than
+            // fits, as a hand bend stops (`design/headset-controls.md`).
+            let fit = if chosen { Fit::Menu(was) } else { Fit::Flat };
+            self.fit_bends(s, fit, &before);
+            self.curve_from = Some(CurveFrom { fit, before, bends });
+            self.pc_clear_due = true;
         }
-        if curve.is_none() && self.curved_for.is_none() {
+        if still && curve == self.curved_for {
+            // Chosen and back before anything settled: nothing to start from.
+            self.before_curve.clear();
+        }
+        if !curved && self.curved_for.is_none() {
             // Flat, and put apart as flat: which displays there were is asked again only
             // once curved, which differs from this anyway.
             self.curved_among.clear();
@@ -638,6 +657,7 @@ impl World {
         if self.pc_clear_due && still {
             self.pc_clear_due = false;
             self.clear_pc_group(s);
+            self.curve_from = None;
         }
         // A group a hand put, and what is allowed where there was no room, stay so
         // after a restart.

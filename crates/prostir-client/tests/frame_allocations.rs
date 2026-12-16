@@ -25,7 +25,7 @@
 )]
 
 use prostir_layout::m;
-use prostir_layout::space::{Frame, facing};
+use prostir_layout::space::{Bend, Frame, facing};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -1000,7 +1000,7 @@ fn a_resize_beside_an_overlapped_curved_monitor_takes_no_memory() {
                 (frame, false),
                 |_| false,
                 |k| in_hand && k == 2,
-                |_| Some(R),
+                |_| Some(Bend::Radius(R)),
             );
             apart.step(
                 Rule::NoWorse,
