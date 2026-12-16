@@ -14,7 +14,6 @@ follow on
 gaze-mouse on
 large-menu on
 left-handed on
-mouse-hand left
 battery-saver on
 notifications on
 rest-every 20
