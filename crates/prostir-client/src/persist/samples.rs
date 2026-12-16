@@ -22,6 +22,10 @@ use crate::settings::{Background, Curve, DateStyle, Drag, HandMode, Preset, Sett
 
 const LAYOUT: &str = include_str!("../../tests/samples/0.2.0/layout.txt");
 const PROFILES: &str = include_str!("../../tests/samples/0.2.0/profiles.txt");
+/// The same with a monitor bent by hand (`bend` lines came later in 0.2.0, and a
+/// sample's bytes never change: see `prostir-proto`'s frozen samples).
+const LAYOUT_BENDS: &str = include_str!("../../tests/samples/0.2.0/layout-bends.txt");
+const PROFILES_BENDS: &str = include_str!("../../tests/samples/0.2.0/profiles-bends.txt");
 const KEYBOARD: &str = include_str!("../../tests/samples/0.2.0/keyboard.txt");
 const SETTINGS: &str = include_str!("../../tests/samples/0.2.0/settings.txt");
 
@@ -46,6 +50,16 @@ fn place(position: [f32; 3], turn: [f32; 4], width: f32) -> Placement {
 
 /// The desk `layout.txt` was written from.
 fn desk() -> Desk {
+    desk_bent(&BTreeMap::new())
+}
+
+/// The desk `layout-bends.txt` was written from: monitor 1 bent by hand.
+fn bent_desk() -> Desk {
+    desk_bent(&BTreeMap::from([(key(1), 35f32.to_radians())]))
+}
+
+/// The desk of the samples, its monitors bent by hand as `bends` says.
+fn desk_bent(bends: &BTreeMap<DisplayKey, f32>) -> Desk {
     let places = [
         (
             key(1),
@@ -67,7 +81,7 @@ fn desk() -> Desk {
         places,
         &sizes,
         ((Vec3::new(0.0, 1.6, 0.0), 0.25), 1.3, 0.0),
-        &BTreeMap::from([(key(1), 35f32.to_radians())]),
+        bends,
         false
     ));
     assert!(desk.pick_cinema(Some(key(3))));
@@ -77,6 +91,17 @@ fn desk() -> Desk {
 
 /// The profiles `profiles.txt` was written from.
 fn profiles() -> Slots {
+    profiles_bent(Vec::new())
+}
+
+/// The profiles `profiles-bends.txt` was written from: the first monitor of the
+/// first profile bent by hand.
+fn bent_profiles() -> Slots {
+    profiles_bent(vec![(0, 12.5f32.to_radians())])
+}
+
+/// The profiles of the samples, the first one's monitors bent by hand as `bends` says.
+fn profiles_bent(bends: Vec<(usize, f32)>) -> Slots {
     let monitors = vec![
         Mode::new(2560, 1440),
         Mode {
@@ -105,7 +130,7 @@ fn profiles() -> Slots {
             radius: 1.3,
         }),
         rows: vec![vec![0, 1, 2]],
-        bends: vec![(0, 12.5f32.to_radians())],
+        bends,
         extra: Vec::new(),
         tails: BTreeMap::new(),
     };
@@ -198,9 +223,11 @@ fn rewrite(file: File, text: &str) -> Result<String, LoadError> {
     Ok(out)
 }
 
-const SAMPLES: [(File, &str); 4] = [
+const SAMPLES: [(File, &str); 6] = [
     (File::Desk, LAYOUT),
+    (File::Desk, LAYOUT_BENDS),
     (File::Profiles, PROFILES),
+    (File::Profiles, PROFILES_BENDS),
     (File::Keyboard, KEYBOARD),
     (File::Settings, SETTINGS),
 ];
@@ -219,7 +246,7 @@ fn the_samples_of_0_2_0_are_read_whole() {
     assert_eq!(got_saved.center, Some((Vec3::new(0.0, 1.6, 0.0), 0.25)));
     assert_eq!(got_saved.radius, Some(1.3));
     assert_eq!(got_saved.tilt, 0.0);
-    assert_eq!(got_saved.bends, want_saved.bends);
+    assert!(got_saved.bends.is_empty(), "none bent by hand");
     assert_eq!(got.cinema(), Some(key(3)));
     assert_eq!(got.rows(pc()), [vec![key(3), key(1)], vec![key(2)]]);
     assert_eq!(got.rows(PcId([7; 8])), Vec::<Vec<DisplayKey>>::new());
@@ -241,6 +268,18 @@ fn the_samples_of_0_2_0_are_read_whole() {
     let (read, kept) = Settings::read(SETTINGS);
     assert!(kept.is_empty(), "{kept:?}");
     assert_eq!(read, settings());
+
+    // And with monitors bent by hand.
+    let (read, skipped) = Desk::parse(LAYOUT_BENDS).unwrap();
+    assert!(skipped.is_empty() && skipped.kept.is_empty(), "{skipped:?}");
+    let (want, got) = (bent_desk(), read);
+    let (want_saved, got_saved) = (want.arrangement(), got.arrangement());
+    assert_eq!(got_saved.placements, want_saved.placements);
+    assert_eq!(got_saved.bends, want_saved.bends);
+    assert_eq!(got_saved.bends.len(), 1);
+    let (read, skipped) = profiles::parse(PROFILES_BENDS).unwrap();
+    assert!(skipped.is_empty() && skipped.kept.is_empty(), "{skipped:?}");
+    assert_eq!(read, bent_profiles());
 }
 
 /// The samples hold a line of every kind this version writes: what a full state
@@ -259,12 +298,12 @@ fn the_samples_say_every_kind_of_line() {
     Settings::default().write_text(&mut written);
     assert_eq!(first_words(SETTINGS), first_words(&written));
     // Layout: the file's own words, and a place of a display for each.
-    let words = first_words(LAYOUT);
+    let words = first_words(&format!("{LAYOUT}{LAYOUT_BENDS}"));
     for word in ["center", "radius", "tilt", "cinema", "rows", "bend"] {
         assert!(words.iter().any(|w| w == word), "{word}");
     }
     // Profiles: each kind of line a profile has.
-    let words = first_words(PROFILES);
+    let words = first_words(&format!("{PROFILES}{PROFILES_BENDS}"));
     for word in [
         "name",
         "monitors",
@@ -298,6 +337,12 @@ fn the_samples_are_what_0_2_0_writes() {
     text.clear();
     profiles::write_text(&mut text, &profiles());
     assert_eq!(text, PROFILES);
+    text.clear();
+    bent_desk().write_text(&mut text);
+    assert_eq!(text, LAYOUT_BENDS);
+    text.clear();
+    profiles::write_text(&mut text, &bent_profiles());
+    assert_eq!(text, PROFILES_BENDS);
     text.clear();
     layout::write_keyboard(&mut text, &keyboard());
     assert_eq!(text, KEYBOARD);
@@ -423,7 +468,7 @@ fn a_known_word_with_a_bad_value_is_passed_over() {
 fn bend_lines() {
     use prostir_layout::space::MOST_ARC;
     const LINE: &str = "bend 0123456789abcdef:1 35\n";
-    let with = |line: &str| LAYOUT.replacen(LINE, &format!("{line}\n"), 1);
+    let with = |line: &str| LAYOUT_BENDS.replacen(LINE, &format!("{line}\n"), 1);
     let bends = |text: &str| Desk::parse(text).unwrap().0.arrangement().bends.clone();
     assert_eq!(
         bends(&with("bend 0123456789abcdef:1 300"))[&key(1)],
@@ -444,14 +489,18 @@ fn bend_lines() {
     assert_eq!(rewrite(File::Desk, &tail).unwrap(), tail);
 
     const OWN: &str = "bend 0 12.5\n";
-    let profile = |line: &str| profiles::parse(&PROFILES.replacen(OWN, line, 1)).unwrap().0;
+    let profile = |line: &str| {
+        profiles::parse(&PROFILES_BENDS.replacen(OWN, line, 1))
+            .unwrap()
+            .0
+    };
     for bad in ["bend 0 -3\n", "bend 0 wide\n", "bend 9 30\n", "bend x 30\n"] {
         let read = profile(bad);
         assert_eq!(read.len(), 2, "{bad}");
         assert!(read[0].bends.is_empty(), "{bad}");
     }
     assert_eq!(profile("bend 0 500\n")[0].bends, [(0, MOST_ARC)]);
-    let tail = PROFILES.replacen(OWN, "bend 0 12.5 vertical 3\n", 1);
+    let tail = PROFILES_BENDS.replacen(OWN, "bend 0 12.5 vertical 3\n", 1);
     assert_eq!(rewrite(File::Profiles, &tail).unwrap(), tail);
 }
 
