@@ -194,6 +194,12 @@ impl World {
                         } else {
                             self.placements.extend(after);
                             self.bends = bends;
+                            // Even flat as it stood before, a monitor hides a PC screen
+                            // that shows: no bend clears it, so it gets smaller, as far
+                            // as it takes, as one resized by hand does.
+                            if self.smaller_for_pc(s, &depths) {
+                                fitted = Fitted::Bent;
+                            }
                         }
                     }
                     if fitted == Fitted::Bent {

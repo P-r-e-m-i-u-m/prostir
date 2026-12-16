@@ -304,6 +304,36 @@ impl World {
         stuck
     }
 
+    /// Each monitor of `depths` (a PC screen, the monitor seen over it) that hides a PC
+    /// screen that shows, made as large as fits with the two seen apart (see
+    /// [`World::as_large_as_fits`]), the deepest first. True where one got smaller.
+    pub(in super::super) fn smaller_for_pc(
+        &mut self,
+        s: &Settings,
+        depths: &[layout::Allowed<DisplayKey>],
+    ) -> bool {
+        let mut pairs: Vec<&layout::Allowed<DisplayKey>> = depths
+            .iter()
+            .filter(|d| self.streams(d.0) && !depths.iter().any(|o| o.0 == d.1))
+            .collect();
+        pairs.sort_unstable_by(|a, b| b.2.total_cmp(&a.2));
+        let mut smaller = false;
+        for &&(pc, mine, ..) in &pairs {
+            let Some(at) = self.placements.get(&mine).copied() else {
+                continue;
+            };
+            self.look_round(s, None);
+            self.apart.keep_apart(mine, pc, 0.0);
+            self.as_large_as_fits(mine, None, at);
+            self.apart.end();
+            smaller |= self
+                .placements
+                .get(&mine)
+                .is_some_and(|p| p.width < at.width);
+        }
+        smaller
+    }
+
     /// Monitor `id` at `at`, or where there is no room for it as large as there is.
     fn as_large_as_fits(&mut self, id: DisplayKey, slot: Option<usize>, at: Placement) {
         // Two that cut into each other since before the resize and cannot be put apart
