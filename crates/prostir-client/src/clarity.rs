@@ -9,7 +9,7 @@
 
 use glam::Vec3;
 
-use crate::layout::{Cylinder, Placement, Size, Sizes, shown_scale};
+use crate::layout::{Placement, Size, Sizes, shown_scale};
 
 /// The pixels per degree of the headset `model` (as [`crate::device::model_name`]
 /// names it); `None` for a model not in the table (`platform::pixels`), which keeps the
@@ -194,17 +194,11 @@ pub fn start_sizes(ppd: Option<f32>, size: MonitorSize) -> Sizes {
 }
 
 /// How many of the headset's pixels (of `ppd` a degree) a pixel of a stream `width`
-/// pixels wide takes at the middle of a monitor placed at `p`, seen from `eye`; on a
-/// cylinder of `curve` metres when curved.
-pub fn shown(p: &Placement, width: u32, eye: Vec3, curve: Option<f32>, ppd: f32) -> f32 {
-    match curve {
-        Some(radius) => {
-            let c = Cylinder::new(p, radius);
-            let middle = c.center - p.rotation * Vec3::Z * c.radius;
-            shown_scale(c.arc_length(), width, middle.distance(eye), ppd)
-        }
-        None => shown_scale(p.width, width, p.position.distance(eye), ppd),
-    }
+/// pixels wide takes at the middle of a monitor placed at `p`, seen from `eye`: the
+/// same curved or flat, as a curved picture's middle is where it is placed and its arc
+/// as long as it is wide.
+pub fn shown(p: &Placement, width: u32, eye: Vec3, ppd: f32) -> f32 {
+    shown_scale(p.width, width, p.position.distance(eye), ppd)
 }
 
 /// The numbers shown next to the monitor looked at, while developing.
@@ -224,7 +218,6 @@ pub struct Metrics {
 mod tests {
     use super::*;
     use crate::layout::{RADIUS, facing};
-    use prostir_layout::m;
 
     /// Below 0.9 supersampled, from 0.9 neither, not known supersampled; the choices
     /// of "For development" over the rule.
@@ -357,13 +350,9 @@ mod tests {
             rotation: facing(position, Vec3::ZERO),
             width: w,
         };
-        let flat = shown(&p, 1920, Vec3::ZERO, None, 25.0);
+        let flat = shown(&p, 1920, Vec3::ZERO, 25.0);
         assert!((flat - 1.0).abs() < 1e-3, "{flat}");
-        // Curved around the eye: its pixels are as many degrees as there are of them.
-        let curved = shown(&p, 1920, Vec3::ZERO, Some(RADIUS), 25.0);
-        let degrees = 2.0 * m::asin(w / 2.0 / RADIUS).to_degrees();
-        assert!((curved - degrees * 25.0 / 1920.0).abs() < 1e-3, "{curved}");
-        let nearer = shown(&p, 1920, Vec3::new(0.0, 0.0, -0.3), None, 25.0);
+        let nearer = shown(&p, 1920, Vec3::new(0.0, 0.0, -0.3), 25.0);
         assert!(nearer > flat);
     }
 }

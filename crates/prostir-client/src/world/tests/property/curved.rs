@@ -299,27 +299,27 @@ fn turning_the_curve_on_puts_apart_what_its_bow_cuts() {
     assert!(moved > 0.001 && moved < 0.5, "moved {moved}");
 }
 
-/// "All together": one monitor 25 cm behind another's chord, half behind it, clear of
-/// its bow ("Strong"); made two and a half times as large, everything grows about the
-/// hand but the cylinder does not, and the bow would reach the one behind: the size
-/// stops short of that.
+/// "All together": one monitor 20 cm in front of another's middle, 70 cm beside it,
+/// clear of its edge as it comes towards the eye ("Strong"); made two and a half times
+/// as large, everything grows about the hand but the cylinder does not, and the edge
+/// would reach the one in front: the size stops short of that.
 #[test]
 fn all_together_grows_no_bow_into_another() {
     const QHD: (u32, u32) = (2560, 1440);
     let mut desk = Trial::curved(&[QHD, QHD], &SIZES, None, Curve::Strong);
     let front = desk.sim.place(k(1));
-    let behind = Placement {
-        position: front.position - front.normal() * 0.25 + front.rotation * Vec3::X * 0.9,
+    let near = Placement {
+        position: front.position + front.normal() * 0.20 + front.rotation * Vec3::X * 0.7,
         ..front
     };
-    desk.sim.world.placements.insert(k(2), behind);
+    desk.sim.world.placements.insert(k(2), near);
     desk.sim.after(1000);
     assert_eq!(desk.cutting(), [], "clear of the bow");
     let (done, cut, on_way) = grow(&mut desk, (1, Drag::All), 2.5, Vec3::ZERO);
     assert_eq!((cut, on_way), (Vec::new(), Vec::<String>::new()), "{done}");
     let width = desk.sim.place(k(1)).width;
     assert!(
-        width > front.width * 1.2 && width < front.width * 2.4,
+        width > front.width * 1.1 && width < front.width * 2.4,
         "{width}"
     );
 }
@@ -456,13 +456,34 @@ fn a_group_on_the_largest_desk_takes_little_work() {
 /// hand turning it. A turn of the hand left two of it, 1 and 4, in each other by a hair
 /// (0.09 mm past the slack) where they had touched; the next frame, which halved the
 /// way to a size a fifth smaller, took them 4.3 mm into each other: what cut as a step
-/// began was let cut however deep. Here the arrangement as it stood after that turn.
+/// began was let cut however deep. Here the arrangement as it stood after that turn,
+/// noted when a curved monitor's place was its chord's: each curved one as the same
+/// arc, its width along it and its place its middle.
 #[test]
 fn all_together_made_smaller_cuts_no_deeper_than_it_did() {
-    let at = |x: f32, y: f32, z: f32, q: [f32; 4], width: f32| Placement {
+    let flat = |x: f32, y: f32, z: f32, q: [f32; 4], width: f32| Placement {
         position: Vec3::new(x, y, z),
         rotation: Quat::from_array(q),
         width,
+    };
+    // "Gentle" on the head's radius of the trial (see `World::menu_radius`).
+    let radius = {
+        let sim = Sim::on(None, None);
+        Curve::Gentle.radius_factor().expect("curved") * sim.world.radius
+    };
+    let arc = |chord: f32| {
+        let r = radius.max(chord / 3f32.sqrt());
+        (r, 2.0 * r * m::asin(chord / (2.0 * r)))
+    };
+    let at = |x: f32, y: f32, z: f32, q: [f32; 4], chord: f32| {
+        let p = flat(x, y, z, q, chord);
+        let (r, width) = arc(chord);
+        let sag = r - (r * r - chord * chord / 4.0).sqrt();
+        Placement {
+            position: p.position - p.normal() * sag,
+            width,
+            ..p
+        }
     };
     let places = [
         (
@@ -507,7 +528,7 @@ fn all_together_made_smaller_cuts_no_deeper_than_it_did() {
         ),
         (
             101,
-            at(
+            flat(
                 -0.874_408_6,
                 -0.619_344_2,
                 -0.513_582_47,
@@ -517,7 +538,7 @@ fn all_together_made_smaller_cuts_no_deeper_than_it_did() {
         ),
         (
             102,
-            at(
+            flat(
                 -0.514_211_06,
                 -0.667_844_6,
                 -0.843_984_25,
@@ -548,7 +569,7 @@ fn all_together_made_smaller_cuts_no_deeper_than_it_did() {
     let thing = Thing::Display(k(3));
     sim.world.hold_any(thing, &sim.s).expect("taken");
     sim.world.resize_start(k(3)).expect("resized");
-    sim.world.resize(&sim.s, 1.215_527_8, sim.head.0);
+    sim.world.resize(&sim.s, arc(1.215_527_8).1, sim.head.0);
     // No deeper than the slack's half more (`cut_depth` finds it to a tenth of a
     // millimetre).
     let now = depth(&desk);

@@ -30,11 +30,11 @@ mod tests;
 pub use apart::seen_shared;
 pub use apart::{Apart, Begin, Role, Rule, SEEN_SLACK, seen_depth};
 pub use arrange::{
-    Circle, Physical, ahead, alone_out_of_view, arrange, arrange_sized, carried, clear_along_up,
-    covers_any, cut_any, edge_to, facing_yaw, frame, further, glued_pairs, hidden_pairs, in_view,
-    kept_to, largest_scale, left_of, level_towards, lifted, line_up, line_up_keeping, make_room,
-    meeting_pairs, place_in_view, place_new, place_waiting, preset_radius, preset_radius_sized,
-    refit, seam_gaps, spread, tilt,
+    BendOf, Circle, Physical, ahead, alone_out_of_view, arrange, arrange_sized, carried,
+    clear_along_up, covers_any, cut_any, edge_to, facing_yaw, frame, further, glued_pairs,
+    hidden_pairs, in_view, kept_to, largest_scale, left_of, level_towards, lifted, line_up,
+    line_up_keeping, make_room, meeting_pairs, place_in_view, place_new, place_waiting,
+    preset_radius, preset_radius_sized, refit, seam_gaps, spread, tilt,
 };
 pub use cinema::{cinema, cinema_choice};
 pub use clear::{

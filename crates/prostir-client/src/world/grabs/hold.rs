@@ -5,8 +5,8 @@
 //! These are methods of [`World`], whose fields are in the `world` module.
 
 use super::super::{
-    FirstCuts, Kind, STEP_WORK, World, anchor_at, listed, lying_flat, moved_along, shown_at,
-    stream, window,
+    Curves, FirstCuts, Kind, STEP_WORK, World, anchor_at, listed, lying_flat, moved_along,
+    shown_at, stream, window,
 };
 use crate::ids::{DisplayKey, Thing};
 use crate::layout;
@@ -14,7 +14,7 @@ use crate::layout::{Placement, Rule};
 use crate::settings::{Drag, Preset, Settings};
 use glam::{Quat, Vec2, Vec3};
 use prostir_layout::space;
-use prostir_layout::space::Face;
+use prostir_layout::space::{Bend, Face};
 use std::collections::BTreeMap;
 
 /// Two of a piece by their places in it, how deep they cut when first looked at, and
@@ -145,8 +145,12 @@ impl World {
         /// Pairs whose balls may come this near are looked at closely too: two faces
         /// folded edge to edge may be a centimetre apart (`space::cut`).
         const BEYOND: f32 = 0.02;
-        let curve = self.curve_radius(s);
-        if curve.is_none() || after.width == before.width {
+        // Bent round their own angles, they keep their shapes as they are scaled, and
+        // cut into nothing they did not; on the menu's cylinder, which stays, they may.
+        let curves = self.curves(s);
+        let on_cylinder = |k| matches!(curves.of(k), Some(Bend::Radius(_)));
+        let any = on_cylinder(id) || self.sizes.iter().any(|m| along(m.0) && on_cylinder(m.0));
+        if !any || after.width == before.width {
             return (after, 0);
         }
         let piece: Vec<(DisplayKey, Placement, f32)> = self
@@ -620,9 +624,16 @@ impl World {
                 &mut self.stick,
             )
         } else {
+            // Not `self.curves`: the magnet's memory changes while it is asked.
+            let curves = Curves {
+                supported: self.curve_supported,
+                screens: &self.screens,
+                bends: &self.bends,
+                menu: self.menu_radius(s),
+            };
             layout::stick_group(
                 &self.placements,
-                (&self.sizes, self.curve_radius(s)),
+                (&self.sizes, &|k| curves.of(k)),
                 self.center,
                 id,
                 followers,

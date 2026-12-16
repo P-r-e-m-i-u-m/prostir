@@ -4,7 +4,7 @@ use glam::{Quat, Vec2, Vec3};
 use prostir_layout::circle;
 use prostir_layout::desk::{self, Spot};
 use prostir_layout::m;
-use prostir_layout::space::Frame;
+use prostir_layout::space::{Bend, Frame};
 use prostir_layout::tidy;
 use prostir_layout::view::Room;
 use prostir_proto::state::DisplayId;
@@ -185,8 +185,11 @@ fn every_preset_places_everything() {
     }
 }
 
+/// On "Strong" a row's pictures stand where they would flat; each bends round an axis
+/// on the line from its middle through the head, just behind the head: as far behind
+/// it as the bow of a flat one on that circle.
 #[test]
-fn strong_curve_on_arc_is_centred_on_the_head() {
+fn strong_curve_on_arc_bends_round_the_head() {
     let l = arrange(
         Preset::Arc,
         &[(0, 2560, 1440), (1, 2560, 1440)],
@@ -195,12 +198,13 @@ fn strong_curve_on_arc_is_centred_on_the_head() {
         None,
     );
     for p in l.values() {
-        let c = Cylinder::new(p, RADIUS);
-        assert!(
-            Vec2::new(c.center.x, c.center.z).length() < 1e-3,
-            "{:?}",
-            c.center
-        );
+        let c = Cylinder::of(p, Some(Bend::Radius(RADIUS))).expect("curved");
+        let axis = Vec2::new(c.center.x, c.center.z);
+        let middle = Vec2::new(p.position.x, p.position.z);
+        let bow = RADIUS - (RADIUS * RADIUS - p.width * p.width / 4.0).sqrt();
+        assert!((axis.length() - (RADIUS - middle.length())).abs() < 1e-3);
+        assert!(axis.length() <= bow + 1e-3, "{axis}");
+        assert!(axis.dot(middle) <= 0.0, "behind the head: {axis}");
     }
 }
 
@@ -215,17 +219,24 @@ fn curved_hit_matches_flat_at_centre_and_edges() {
         origin: Vec3::ZERO,
         dir: -Vec3::Z,
     };
-    let h = hit_surface(ray, &p, 0.7, Some(1.5)).unwrap();
+    let curve = Some(Bend::Radius(1.5));
+    let h = hit_surface(ray, &p, 0.7, curve).unwrap();
     assert!(h.local.length() < 1e-4);
-    assert!(h.t > 1.0, "the arc bulges away from the viewer");
+    assert!(
+        (h.t - 1.0).abs() < 1e-4,
+        "the middle stays where it is placed"
+    );
     assert!(h.normal.dot(Vec3::Z) > 0.999);
-    // Aiming at the flat edge hits the curved edge (shared chord endpoints).
+    // Its edges come in and towards the viewer: aiming just inside the curved edge hits
+    // it at the edge of the picture, where the flat one's edge is further out.
+    let (end, _) = image_frame(&p, 0.7, curve, Vec2::new(1.0, 0.5));
+    assert!(end.x < 0.6 && end.z > -1.0, "{end}");
     let edge = Ray {
         origin: Vec3::ZERO,
-        dir: Vec3::new(0.599, 0.0, -1.0).normalize(),
+        dir: (end - Vec3::X * 0.001).normalize(),
     };
-    let h = hit_surface(edge, &p, 0.7, Some(1.5)).unwrap();
-    assert!((h.local.x - 0.599).abs() < 0.01, "{:?}", h.local);
+    let h = hit_surface(edge, &p, 0.7, curve).unwrap();
+    assert!(image_uv(&p, 0.7, curve, h.local).x > 0.99, "{:?}", h.local);
     assert!(
         hit_surface(
             Ray {
@@ -234,7 +245,7 @@ fn curved_hit_matches_flat_at_centre_and_edges() {
             },
             &p,
             0.7,
-            Some(1.5)
+            curve
         )
         .is_none()
     );
@@ -258,7 +269,13 @@ fn a_point_of_the_image_is_found_back_at_its_uv() {
         },
     ];
     for p in &places {
-        for curve in [None, Some(1.5), Some(0.8)] {
+        let bends = [
+            None,
+            Some(Bend::Radius(1.5)),
+            Some(Bend::Radius(0.8)),
+            Some(Bend::Angle(1.9)),
+        ];
+        for curve in bends {
             for uv in [
                 Vec2::new(0.5, 0.5),
                 Vec2::new(0.02, 0.03),
@@ -281,11 +298,14 @@ fn a_point_of_the_image_is_found_back_at_its_uv() {
                 assert!(up.dot(p.rotation * Vec3::Y) > 0.9999);
             }
         }
-        assert!((image_width(p, None) - p.width).abs() < 1e-6);
         assert!(
-            image_width(p, Some(1.5)) > p.width,
-            "the arc is longer than its chord"
+            (image_width(p) - p.width).abs() < 1e-6,
+            "the arc is as long as it is wide"
         );
+        for curve in bends.into_iter().flatten() {
+            let c = Cylinder::of(p, Some(curve)).expect("curved");
+            assert!((c.arc_length() - p.width).abs() < 1e-5, "{curve:?}");
+        }
     }
 }
 
@@ -393,8 +413,9 @@ fn curved_mirror_continues_the_cylinder() {
         Some(1.0),
     );
     let (above, mirror) = (out[&1], out[&100]);
-    let a = Cylinder::new(&above, radius);
-    let m = Cylinder::new(&mirror, radius);
+    let curve = Some(Bend::Radius(radius));
+    let a = Cylinder::of(&above, curve).expect("curved");
+    let m = Cylinder::of(&mirror, curve).expect("curved");
     // Same axis (horizontally) and same radius: the edges meet along the whole width.
     assert!(Vec2::new(a.center.x - m.center.x, a.center.z - m.center.z).length() < 1e-3);
     let h_above = 1440.0 * METRES_PER_PIXEL;
@@ -483,7 +504,7 @@ fn the_magnet_needs_a_monitor_almost_against_another() {
     let p = moved(Vec3::new(0.03, 0.01, 0.0));
     let s = stick(
         &p,
-        (&two, None),
+        (&two, &|_| None),
         (Vec3::ZERO, 0.0),
         1,
         &mut StickScratch::default(),
@@ -497,7 +518,7 @@ fn the_magnet_needs_a_monitor_almost_against_another() {
     assert!(
         stick(
             &moved(Vec3::new(0.4, 0.0, 0.0)),
-            (&two, None),
+            (&two, &|_| None),
             (Vec3::ZERO, 0.0),
             1,
             &mut StickScratch::default()
@@ -508,7 +529,7 @@ fn the_magnet_needs_a_monitor_almost_against_another() {
     assert!(
         stick(
             &moved(Vec3::new(0.0, 0.0, 0.5)),
-            (&two, None),
+            (&two, &|_| None),
             (Vec3::ZERO, 0.0),
             1,
             &mut StickScratch::default()
@@ -537,7 +558,7 @@ fn the_magnet_takes_the_neighbours_size() {
             let s = if wall {
                 stick_on_wall(&p, &two, (Vec3::ZERO, 0.0), 1, &mut scratch)
             } else {
-                stick(&p, (&two, None), (Vec3::ZERO, 0.0), 1, &mut scratch)
+                stick(&p, (&two, &|_| None), (Vec3::ZERO, 0.0), 1, &mut scratch)
             }
             .expect("sticks");
             let want = if takes { w } else { w * k };
@@ -596,7 +617,7 @@ fn a_group_sticks_as_one_piece() {
     assert_eq!(group, [2], "apart now");
     let s = stick_group(
         &p,
-        (&three, None),
+        (&three, &|_| None),
         (Vec3::ZERO, 0.0),
         far,
         &[next],
@@ -640,7 +661,7 @@ fn dropped_on_a_seam_it_joins_the_nearer_monitor() {
     );
     let s = stick(
         &p,
-        (&three, None),
+        (&three, &|_| None),
         (Vec3::ZERO, 0.0),
         0,
         &mut StickScratch::default(),
@@ -827,7 +848,7 @@ fn two_rows_survive_everything() {
         let id = of[of.len() - 1];
         let others = &of[..of.len() - 1];
         place_new(
-            p,
+            (p, &|_| None),
             others,
             (id.1, id.2),
             center,
@@ -961,7 +982,7 @@ fn a_new_monitor_joins_a_row() {
         with.insert(
             104,
             place_new(
-                &p,
+                (&p, &|_| None),
                 &m[..5],
                 (m[5].1, m[5].2),
                 center,
@@ -999,7 +1020,7 @@ fn with_a_full_row_new_monitors_share_one_row_over_it() {
     assert_eq!(rows.len(), 2, "{rows:?}");
     for n in [4, 5] {
         let at = place_new(
-            &p,
+            (&p, &|_| None),
             &m[..n],
             (m[n].1, m[n].2),
             center,
@@ -1857,7 +1878,7 @@ fn glued(
     );
     let s = stick(
         p,
-        (m, None),
+        (m, &|_| None),
         (Vec3::ZERO, 0.0),
         id,
         &mut StickScratch::default(),
@@ -2338,7 +2359,7 @@ fn line_up_keeps_a_monitor_glued_over_two_glued() {
     let mut glued_upright = upright.clone();
     let s = stick(
         &glued_upright,
-        (&owner, None),
+        (&owner, &|_| None),
         (Vec3::ZERO, 0.0),
         6,
         &mut StickScratch::default(),
@@ -2601,7 +2622,7 @@ fn a_monitor_grown_pushes_past_the_pcs_displays() {
         false,
         &[101, 102],
         1,
-        None,
+        &|_| None,
     );
     let frame = frame(center, 0.0);
     let all = placed(&placements, &monitors);
@@ -2654,7 +2675,7 @@ fn a_wide_monitor_goes_into_the_row_in_view() {
         let rows = desktop_of(&p, &all, preset, Some(0)).rows;
         let radius = preset_radius(preset, &m, Some(0));
         let (at, push) = place_in_view(
-            &p,
+            (&p, &|_| None),
             &all,
             (wide.1, wide.2),
             center,
@@ -2670,7 +2691,9 @@ fn a_wide_monitor_goes_into_the_row_in_view() {
         all.push(wide);
         if push {
             let group: Vec<u32> = mirror.iter().map(|l| l.0).collect();
-            make_room(&mut p, &all, (center, 0.0), false, &group, wide.0, None);
+            make_room(&mut p, &all, (center, 0.0), false, &group, wide.0, &|_| {
+                None
+            });
         }
         let seen = |p: &BTreeMap<u32, Placement>, what: &str| {
             assert!(
@@ -2733,9 +2756,9 @@ fn a_point_against_a_monitor() {
         rotation: facing(at, head),
         width: 1.0,
     };
-    for curve in [None, Some(1.0)] {
-        // A curve's middle is behind the chord's.
-        let sag = curve.map_or(0.0, |r: f32| r - (r * r - 0.25).sqrt());
+    for curve in [None, Some(Bend::Radius(1.0))] {
+        // A curve's middle is where it is placed, as a flat one's.
+        let sag = 0.0;
         let a = against(&p, 0.6, curve, at + Vec3::new(0.0, 0.1, 0.05)).expect("over it");
         assert!((a.z - 0.05 - sag).abs() < 1e-3, "{}", a.z);
         assert!((a.local.y - 0.1).abs() < 1e-3);

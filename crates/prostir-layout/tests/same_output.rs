@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 use common::*;
 use prostir_layout::desk::{self, Desk, Spot};
-use prostir_layout::space::{Monitor, Placement};
+use prostir_layout::space::{Bend, Monitor, Placement};
 use prostir_layout::tidy::{glued_pairs, line_up_keeping};
 
 const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/same_output.txt");
@@ -97,7 +97,8 @@ fn write_line_up(out: &mut String, name: &str, i: usize, scene: &Scene, curve: O
     let rows = rows_now(scene);
     let lid = scene.get(MIRROR).map(|m| m.id);
     let (all, frame, main) = (&scene.monitors, &scene.frame, scene.main);
-    let lined = line_up_keeping(all, frame, main, Some(&rows), lid, &[], None, curve);
+    let bend_of = |_| curve.map(Bend::Radius);
+    let lined = line_up_keeping(all, frame, main, Some(&rows), lid, &[], None, &bend_of);
     write_lined(out, name, i, &lined);
     let glued = glued_pairs(all, frame, main, Some(&rows), lid);
     let far = carried(scene, 1.04);
@@ -110,7 +111,7 @@ fn write_line_up(out: &mut String, name: &str, i: usize, scene: &Scene, curve: O
         lid,
         &glued,
         Some(&mut kept),
-        curve,
+        &bend_of,
     );
     let _ = writeln!(out, "glued {name} {i} {glued:?} kept {kept:?}");
     write_lined(out, &format!("{name}-carried"), i, &again);

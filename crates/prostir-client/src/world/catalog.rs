@@ -616,21 +616,24 @@ impl World {
             self.end_resize(s);
         }
         let still = !self.holding() && !self.in_resize() && !self.cinema && !self.switching();
-        // The curve changed (on, off, another cylinder), or, curved, other displays
-        // show (an arrangement loaded comes before its displays do).
-        let curve = self.curve_radius(s);
-        let others = curve.is_some()
+        // The menu's curve changed (on, off, another cylinder), or monitors were bent
+        // other than by a hand, or, any curved, other displays show (an arrangement
+        // loaded comes before its displays do).
+        let curve = self.menu_radius(s);
+        let curved = curve.is_some() || self.has_own_bends();
+        let others = curved
             && !self
                 .sizes
                 .iter()
                 .map(|m| m.0)
                 .eq(self.curved_among.iter().copied());
-        if still && (curve != self.curved_for || others) {
+        if still && (curve != self.curved_for || others || self.recurve) {
             self.curved_for = curve;
+            self.recurve = false;
             self.curved_among = self.sizes.iter().map(|m| m.0).collect();
             self.apart_as_curved(s);
         }
-        if curve.is_none() && self.curved_for.is_none() {
+        if !curved && self.curved_for.is_none() {
             // Flat, and put apart as flat: which displays there were is asked again only
             // once curved, which differs from this anyway.
             self.curved_among.clear();

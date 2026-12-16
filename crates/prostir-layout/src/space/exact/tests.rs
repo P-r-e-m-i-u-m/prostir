@@ -9,6 +9,17 @@ use glam::{Quat, Vec3};
 use super::super::{CUT_SLACK, Face, Placement, cut, cuts, facing, reference};
 use super::folded;
 
+/// A face by its chord `at`, curved on a cylinder of radius `curve` (at least
+/// `width / sqrt(3)`, so its arc spans no more than 120 degrees): the cut test takes
+/// faces so, whatever picture they show.
+fn chord_face(at: Placement, height: f32, curve: Option<f32>) -> Face {
+    Face {
+        at,
+        height,
+        radius: curve.map(|c| c.max(at.width / 3f32.sqrt())),
+    }
+}
+
 /// The same random numbers every run.
 struct Lcg(u64);
 
@@ -84,7 +95,7 @@ fn monitor(rng: &mut Lcg, curved: bool, near: Option<Vec3>) -> Face {
             rotation: facing(level, Vec3::ZERO),
             width,
         };
-        return Face::shown(at, height, Some(level.length().max(0.3)));
+        return chord_face(at, height, Some(level.length().max(0.3)));
     }
     let turn = Quat::from_axis_angle(rng.way(), rng.within(0.0, 0.6));
     let at = Placement {
@@ -93,7 +104,7 @@ fn monitor(rng: &mut Lcg, curved: bool, near: Option<Vec3>) -> Face {
         width,
     };
     let curve = [2.0 * R, R][rng.below(2)];
-    Face::shown(at, height, curved.then_some(curve))
+    chord_face(at, height, curved.then_some(curve))
 }
 
 /// How `cut` and the brute-force test differ on random pairs (`curved` of the second
@@ -176,7 +187,7 @@ fn on_circle(r: f32, az: f32, y: f32, width: f32, height: f32) -> Face {
         rotation: facing(Vec3::new(position.x, 0.0, position.z), Vec3::ZERO),
         width,
     };
-    Face::shown(at, height, Some(r))
+    chord_face(at, height, Some(r))
 }
 
 /// The half angle a chord `width` wide spans on a circle of radius `r`.
@@ -238,7 +249,7 @@ fn a_curve_closed_within_both() {
         let press = rng.within(-0.02, 0.02);
         // The curves' backs face each other: a looks along +Z, b along -Z and turned a
         // quarter round its normal, so their axes cross.
-        let a = Face::shown(
+        let a = chord_face(
             Placement {
                 position: Vec3::ZERO,
                 rotation: Quat::IDENTITY,
@@ -248,7 +259,7 @@ fn a_curve_closed_within_both() {
             Some(r),
         );
         let sa = a.sagitta();
-        let bf = Face::shown(
+        let bf = chord_face(
             Placement {
                 position: Vec3::ZERO,
                 rotation: Quat::from_rotation_y(PI) * Quat::from_rotation_z(FRAC_PI_2),
@@ -324,7 +335,7 @@ fn ones_that_stand_just_so() {
     let s = a.sagitta();
     // As wide as the arc may span, and wider: drawn on a wider cylinder.
     for width in [1.9, 2.5, 4.0] {
-        let f = Face::shown(Placement { width, ..a.at }, 0.5, Some(R));
+        let f = chord_face(Placement { width, ..a.at }, 0.5, Some(R));
         let arc = 2.0 * m::asin(width / 2.0 / f.radius.unwrap_or(R));
         assert!(arc <= super::super::MOST_ARC + 1e-4, "{width}: {arc}");
     }
@@ -387,7 +398,7 @@ fn ones_that_stand_just_so() {
         let w = 1.25;
         let d = (R * R - w * w / 4.0).sqrt();
         let position = Vec3::new(m::sin(az) * d, 0.0, -m::cos(az) * d);
-        Face::shown(
+        chord_face(
             Placement {
                 position,
                 rotation: facing(position, Vec3::ZERO),
@@ -402,7 +413,7 @@ fn ones_that_stand_just_so() {
     assert!(cut(&gentle(0.0), &gentle(step - 0.01)));
     // 5120 px on Strong, its arc 120 degrees at most: a monitor in the row behind it,
     // half way into its bow.
-    let wide = Face::shown(
+    let wide = chord_face(
         Placement {
             position: Vec3::new(0.0, 0.0, -1.0),
             rotation: Quat::IDENTITY,
@@ -430,7 +441,7 @@ fn ones_that_stand_just_so() {
     // edge behind the main one's arc, then lifted clear of it.
     let over = |lift: f32| {
         let tilt = Quat::from_rotation_x(0.4);
-        Face::shown(
+        chord_face(
             Placement {
                 position: Vec3::new(0.0, 0.35 + lift, -0.95),
                 rotation: tilt,
@@ -440,7 +451,7 @@ fn ones_that_stand_just_so() {
             Some(R),
         )
     };
-    let main = Face::shown(
+    let main = chord_face(
         Placement {
             position: Vec3::new(0.0, 0.0, -1.0),
             rotation: Quat::IDENTITY,
@@ -530,7 +541,7 @@ fn round(axis: Vec3, rotation: Quat, width: f32, height: f32, r: f32) -> Face {
         rotation,
         width,
     };
-    Face::shown(at, height, Some(r))
+    chord_face(at, height, Some(r))
 }
 
 /// Where the circles of two curved faces (made [`CUT_SLACK`] smaller) whose axes are
@@ -906,7 +917,7 @@ fn a_fold_is_the_same_both_ways() {
         ),
     ];
     for (pa, ha, ra, pb, hb, rb) in pairs {
-        let (a, b) = (Face::shown(pa, ha, Some(ra)), Face::shown(pb, hb, Some(rb)));
+        let (a, b) = (chord_face(pa, ha, Some(ra)), chord_face(pb, hb, Some(rb)));
         assert!(folded(&a, &b) || folded(&b, &a), "folded: {a:?} {b:?}");
         assert!(cut(&a, &b) && cut(&b, &a), "{a:?} {b:?}");
     }

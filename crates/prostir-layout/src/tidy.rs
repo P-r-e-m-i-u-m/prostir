@@ -69,7 +69,7 @@ use crate::desk::TOUCH_GAP;
 use crate::m;
 use crate::rows::rows_of;
 use crate::space::Side;
-use crate::space::{Face, Frame, Monitor, PixelSize, Placement, covers, cut, facing, unwrap};
+use crate::space::{Bend, Face, Frame, Monitor, PixelSize, Placement, covers, cut, facing, unwrap};
 use crate::view::{Room, reach_pair, relate_pair};
 
 /// A row of one or two monitors keeps an axis of its own only past this angle from the
@@ -133,7 +133,7 @@ pub fn line_up<K: Copy + Ord>(
     previous_rows: Option<&[Vec<K>]>,
     lid: Option<K>,
 ) -> BTreeMap<K, Placement> {
-    line_up_keeping(all, frame, main, previous_rows, lid, &[], None, None)
+    line_up_keeping(all, frame, main, previous_rows, lid, &[], None, &|_| None)
 }
 
 /// [`line_up`], each of `glued` (pairs as [`glued_pairs`] gives them: the one of the
@@ -141,8 +141,8 @@ pub fn line_up<K: Copy + Ord>(
 /// monitors carried away from where they were glued (further from the eye, so their
 /// seams open in the room though they met as seen), whose seams are to close again.
 /// The pairs it keeps glued, as [`glued_pairs`] gives them, are added to `kept`.
-/// `curve`: the radius of the cylinder the monitors are drawn on (none flat), for what
-/// goes through what in the room.
+/// `bend_of`: how each monitor is curved (none flat), for what goes through what in the
+/// room.
 #[expect(
     clippy::too_many_arguments,
     reason = "`line_up`'s inputs, then the pairs to keep glued, where the kept ones go and the curve: things the caller holds apart"
@@ -155,7 +155,7 @@ pub fn line_up_keeping<K: Copy + Ord>(
     lid: Option<K>,
     glued: &[(K, K)],
     kept: Option<&mut Vec<(K, K)>>,
-    curve: Option<f32>,
+    bend_of: &dyn Fn(K) -> Option<Bend>,
 ) -> BTreeMap<K, Placement> {
     // The rows as the eye sees them, the laptop screen among them: what is kept.
     let ids: Vec<K> = all.iter().map(|m| m.id).collect();
@@ -163,7 +163,7 @@ pub fn line_up_keeping<K: Copy + Ord>(
     let monitors: Vec<Monitor<K>> = all.iter().filter(|m| Some(m.id) != lid).copied().collect();
     let screen = all.iter().find(|m| Some(m.id) == lid).copied();
     let mut lined = line_up_rows(
-        &monitors, frame, main, &seen_rows, screen, glued, kept, curve,
+        &monitors, frame, main, &seen_rows, screen, glued, kept, bend_of,
     );
     if let Some(l) = screen {
         let mut p = frame.unplace(l.placement);
@@ -394,7 +394,7 @@ fn line_up_rows<K: Copy + Ord>(
     screen: Option<Monitor<K>>,
     keep: &[(K, K)],
     mut glued_out: Option<&mut Vec<(K, K)>>,
-    curve: Option<f32>,
+    bend_of: &dyn Fn(K) -> Option<Bend>,
 ) -> BTreeMap<K, Placement> {
     let ids: Vec<K> = monitors.iter().map(|m| m.id).collect();
     let rows = rows_to_line_up(seen_rows, &ids);
@@ -431,7 +431,7 @@ fn line_up_rows<K: Copy + Ord>(
         screen,
         turn,
         seen_rows,
-        curve,
+        bend_of,
     };
     let height = |k: K, p: &Placement| p.width * local[&k].1.aspect();
     let mut inner: Vec<K> = rows.get(main_row).cloned().unwrap_or_default();
@@ -623,7 +623,7 @@ pub fn glued_pairs<K: Copy + Ord>(
         screen,
         &[],
         Some(&mut pairs),
-        None,
+        &|_| None,
     );
     pairs.sort();
     pairs
@@ -920,13 +920,13 @@ fn straighten_flat<K: Copy + Ord>(row: &[(K, Placement, PixelSize)]) -> Vec<(K, 
 
 /// What every step of keeping the rows apart shares: the monitors as they stood
 /// (`local`, in the frame), the laptop screen where it stands, the frame of the whole
-/// (`turn`), the rows as first seen and the curve the monitors are drawn on.
+/// (`turn`), the rows as first seen and how each monitor is curved.
 struct Stacking<'a, K> {
     local: &'a BTreeMap<K, (Placement, PixelSize)>,
     screen: Option<(K, (Placement, PixelSize))>,
     turn: Quat,
     seen_rows: &'a [Vec<K>],
-    curve: Option<f32>,
+    bend_of: &'a dyn Fn(K) -> Option<Bend>,
 }
 
 /// A row being kept apart from the rows before it (nearer the main one): its monitors,
@@ -1002,8 +1002,8 @@ impl<K: Copy + Ord> Stacking<'_, K> {
                 seen_in(u, &lined, self.local, self.turn, dir * s),
             );
             cut(
-                &Face::shown(a.placement, a.height(), self.curve),
-                &Face::shown(b.placement, b.height(), self.curve),
+                &Face::shown(a.placement, a.height(), (self.bend_of)(p)),
+                &Face::shown(b.placement, b.height(), (self.bend_of)(u)),
             )
         };
         let fits = || {
@@ -1124,8 +1124,8 @@ impl<K: Copy + Ord> Stacking<'_, K> {
     /// one of them as seen, and, seen in the frame of the whole with the laptop screen
     /// where it stands and the rows as first seen as what was, `row` is a row of its
     /// own, so it is taken for one row with none of them (only that, without
-    /// `covering_counts`). Through one in the room as drawn, curved on the cylinder of
-    /// the curve. Corners and rows are taken in that frame: where two monitors are too
+    /// `covering_counts`). Through one in the room as drawn, each curved as it is.
+    /// Corners and rows are taken in that frame: where two monitors are too
     /// far apart around the eye to be projected together, covering falls back to
     /// angles, which must be the whole's own.
     fn apart(
@@ -1163,8 +1163,8 @@ impl<K: Copy + Ord> Stacking<'_, K> {
                 inner.iter().any(|&p| {
                     covers(&corners(p), &corners(u), 0.001)
                         || cut(
-                            &Face::shown(placed(p), height(p), self.curve),
-                            &Face::shown(placed(u), height(u), self.curve),
+                            &Face::shown(placed(p), height(p), (self.bend_of)(p)),
+                            &Face::shown(placed(u), height(u), (self.bend_of)(u)),
                         )
                 })
             })

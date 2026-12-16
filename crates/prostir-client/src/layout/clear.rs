@@ -25,7 +25,7 @@ use prostir_layout::space::{self, Frame, VIEW_CONE, elevation};
 
 use super::apart::Look;
 use super::limit::{Bounds, within};
-use super::{Key, Placement, SEEN_SLACK};
+use super::{BendOf, Key, Placement, SEEN_SLACK};
 
 /// The lowest the middle of the group goes below eye level (60°, the owner's choice of
 /// 2026-12-03: on the random desks half as many with no room as at 45°).
@@ -157,7 +157,7 @@ pub enum Cleared<K> {
 }
 
 /// What the group is cleared of, and within what.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Clear<'a, K> {
     /// The PC's own displays shown, the first one's plane the group's: where each
     /// stands, or would stand in the group when its stream has not come yet.
@@ -173,9 +173,8 @@ pub struct Clear<'a, K> {
     pub floor: Option<f32>,
     pub bounds: Bounds,
     pub limits: Limits,
-    /// The radius of the cylinder the displays and the monitors are drawn on (none
-    /// flat).
-    pub curve: Option<f32>,
+    /// How each of the displays and the monitors is curved.
+    pub bend_of: BendOf<'a, K>,
 }
 
 /// The eyes the group is looked at from: the frame's, and leaning [`LEAN`] from it
@@ -494,7 +493,7 @@ impl<K: Key> Search<'_, K> {
                 eye,
                 c.floor,
                 &c.bounds
-                    .shaped(c.curve.is_some())
+                    .shaped((c.bend_of)(g.0).is_some())
                     .loosened_for(&g.1, aspect, eye),
             )
         })
@@ -547,8 +546,8 @@ impl<K: Key> Search<'_, K> {
                     .map_or((0.0, 0.0), |b| (b.2, b.3));
                 let seen = &self.seen[i];
                 let cut = space::cut(
-                    &space::Face::shown(p, h, c.curve),
-                    &space::Face::shown(o.1, o.2, c.curve),
+                    &space::Face::shown(p, h, (c.bend_of)(g.0)),
+                    &space::Face::shown(o.1, o.2, (c.bend_of)(o.0)),
                 );
                 // Hung from it: no lean shows more of one than the eye does.
                 let edge = !looks[0].apart_by(&seen[0], APART) && at_edge((&p, h), (&o.1, o.2));

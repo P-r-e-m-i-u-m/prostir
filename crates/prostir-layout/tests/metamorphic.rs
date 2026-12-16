@@ -67,7 +67,7 @@ fn adding_then_removing_a_monitor_changes_nothing() {
             gaze,
             px,
             Some(&rows0),
-            &Limits::default(),
+            (&Limits::default(), &|_| None),
         );
         let mut more = scene.clone();
         more.monitors.push(Monitor {
@@ -400,7 +400,14 @@ fn a_new_monitor_goes_next_to_the_others() {
         let px = random_px(&mut rng);
         let gaze = scene.frame.turn * Vec3::new(rng.float(-0.8, 0.8), rng.float(-0.3, 0.5), -1.0);
         let before = scene.monitors.clone();
-        let p = place_new(&scene.monitors, &scene.frame, gaze, px, None, &limits);
+        let p = place_new(
+            &scene.monitors,
+            &scene.frame,
+            gaze,
+            px,
+            None,
+            (&limits, &|_| None),
+        );
         assert_eq!(scene.monitors, before, "P1");
         let mut more = scene.clone();
         more.monitors.push(Monitor {

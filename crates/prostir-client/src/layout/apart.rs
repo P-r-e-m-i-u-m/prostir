@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use glam::{DVec3, Vec3};
 use prostir_layout::m;
 use prostir_layout::space::{
-    CUT_SLACK, Face, Frame, PixelSize, azimuth, cut, cut_depth, seen_over, unwrap,
+    Bend, CUT_SLACK, Face, Frame, PixelSize, azimuth, cut, cut_depth, seen_over, unwrap,
 };
 
 use super::arrange::{along_row, lifted};
@@ -247,9 +247,8 @@ pub fn seen_shared(a: (&Placement, f32), b: (&Placement, f32), eye: Vec3) -> f64
 struct Part<K> {
     id: K,
     px: PixelSize,
-    /// The radius of the cylinder it is drawn on, times nothing (see
-    /// `space::Face::shown`); none flat.
-    curve: Option<f32>,
+    /// How it is curved (see `space::Face::shown`); none flat.
+    curve: Option<Bend>,
     /// Where it stood when the resize began, as seen there: two may stay as deep in each
     /// other as they were then.
     first: Placement,
@@ -438,8 +437,8 @@ impl<K: Key> Apart<K> {
     /// with them. Later, one that stands elsewhere than the last step left it was moved
     /// by something else, and is at home there now; one more joins, one gone leaves; the
     /// others keep their homes. Those `piece` says move as one; those `held` says are in
-    /// the other hand; each curved as `curve` says (the radius of the cylinder it is
-    /// drawn on, see `space::Face::shown`), a new curve as a new size. Whether anything
+    /// the other hand; each curved as `curve` says (see `space::Face::shown`), a new
+    /// curve as a new size. Whether anything
     /// changed.
     pub fn sync(
         &mut self,
@@ -448,7 +447,7 @@ impl<K: Key> Apart<K> {
         (frame, wall): (Frame, bool),
         piece: impl Fn(K) -> bool,
         held: impl Fn(K) -> bool,
-        curve: impl Fn(K) -> Option<f32>,
+        curve: impl Fn(K) -> Option<Bend>,
     ) -> bool {
         if !self.on || self.frame != frame || self.wall != wall {
             self.end();
@@ -630,6 +629,10 @@ impl<K: Key> Apart<K> {
         // would keep pushing each other.
         let mut left = 4 * self.parts.len();
         loop {
+            // Past the work allowed it cannot fit (see below): no use going on.
+            if self.work.get() > self.allowed {
+                return false;
+            }
             // Those that touched in the step before first, in the order they met, each
             // the way it went then.
             let mut again = false;

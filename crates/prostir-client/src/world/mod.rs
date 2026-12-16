@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use glam::{Quat, Vec3};
 use prostir_layout::desk::Spot;
 use prostir_layout::m;
-use prostir_layout::space::Face;
+use prostir_layout::space::{self, Bend, Face};
 use prostir_proto::state::{ErrorCode, ReqId, Row};
 
 use crate::clarity::{self, Dev, Quality};
@@ -164,6 +164,29 @@ fn here<'a>(
         shown: placements.get(&id).copied(),
         ..Screen::default()
     })
+}
+
+/// How each display is drawn (see [`World::curve_of`]): borrowed from the fields it is
+/// made of, not the whole world, so it can be asked while the places change.
+#[derive(Clone, Copy)]
+struct Curves<'a> {
+    supported: bool,
+    screens: &'a BTreeMap<DisplayKey, Screen>,
+    bends: &'a BTreeMap<DisplayKey, f32>,
+    /// The radius of the menu's curve.
+    menu: Option<f32>,
+}
+
+impl Curves<'_> {
+    fn of(&self, id: DisplayKey) -> Option<Bend> {
+        if !self.supported || window(self.screens, id) {
+            return None;
+        }
+        match self.bends.get(&id) {
+            Some(&angle) => (angle >= space::FLATTEST_ARC).then_some(Bend::Angle(angle)),
+            None => self.menu.map(Bend::Radius),
+        }
+    }
 }
 
 /// Display `id` as its PC's list says.
@@ -343,23 +366,23 @@ impl Adding {
     }
 }
 
-/// A monitor a ray meets, as drawn: where, how high, on which cylinder (none: flat).
+/// A monitor a ray meets, as drawn: where, how high, how it is curved (none: flat).
 #[derive(Debug, Clone, Copy)]
 struct Seen {
     id: DisplayKey,
     hit: Hit,
     place: Placement,
     height: f32,
-    curve: Option<f32>,
+    curve: Option<Bend>,
 }
 
 /// How sharp a monitor's layer is shown (see [`World::layer_quality`]): worked out
-/// again only when its place, its stream's width, the eye, its curve or the choices of
-/// "For development" change.
+/// again only when its place, its stream's width, the eye or the choices of "For
+/// development" change (a curved picture is as sharp in its middle as a flat one).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Clear {
     /// What it was worked out for.
-    made_for: (Placement, u32, Vec3, Option<f32>, Dev),
+    made_for: (Placement, u32, Vec3, Dev),
     /// Headset pixels per stream pixel at its middle (`None`: not known).
     scale: Option<f32>,
     quality: Quality,
@@ -408,6 +431,11 @@ pub struct World {
 
     // The arrangement.
     placements: BTreeMap<DisplayKey, Placement>,
+    /// The monitors bent by hand, each round its own angle (radians, 0 to
+    /// `space::MOST_ARC`; 0 is flat whatever the menu says); the others follow the
+    /// menu's curve (see [`World::curve_of`]). Kept while a monitor is away, as its
+    /// place is.
+    bends: BTreeMap<DisplayKey, f32>,
     /// Where layouts are centred and which way they face (head position, yaw).
     center: (Vec3, f32),
     /// The circle around the head the arrangement stands on (it grows for many
@@ -502,10 +530,13 @@ pub struct World {
     /// Something happened that may have covered the PC's own displays: they are put
     /// clear of the monitors once nothing is in a hand (see `clear_pc_group`).
     pc_clear_due: bool,
-    /// The radius of the cylinder the monitors were last put apart for as drawn, and
-    /// the displays they were then (see [`World::apart_as_curved`]).
+    /// The radius of the menu's curve the monitors were last put apart for as drawn,
+    /// and the displays they were then (see [`World::apart_as_curved`]).
     curved_for: Option<f32>,
     curved_among: Vec<DisplayKey>,
+    /// The bends of monitors changed other than by a hand (the menu, a profile): they
+    /// are put apart as drawn once nothing is held.
+    recurve: bool,
     /// The pairs (one of the PC's own displays, a monitor) that may stay seen into each
     /// other this deep (radians): the group put so by hand, or with no room for it.
     pc_base: Vec<layout::Allowed<DisplayKey>>,
@@ -596,6 +627,7 @@ impl World {
             lineup: Vec::new(),
             sizes: Vec::new(),
             placements: BTreeMap::new(),
+            bends: BTreeMap::new(),
             center: (Vec3::ZERO, 0.0),
             radius: layout::RADIUS,
             ppd,
@@ -639,6 +671,7 @@ impl World {
             pc_clear_due: false,
             curved_for: None,
             curved_among: Vec::new(),
+            recurve: false,
             pc_base: Vec::new(),
             pc_limits: layout::Limits::default(),
             pc_by_hand: false,
@@ -763,7 +796,7 @@ impl World {
         &self.draw_order
     }
 
-    /// The cylinder curved monitors are drawn on, times the arrangement's radius.
+    /// The cylinder the menu's curve draws monitors on, times the arrangement's radius.
     pub fn curve_factor(&self, s: &Settings) -> Option<f32> {
         self.curve_supported
             .then(|| s.curve.radius_factor())
@@ -775,8 +808,37 @@ impl World {
         self.curve_supported
     }
 
-    pub fn curve_radius(&self, s: &Settings) -> Option<f32> {
+    /// The radius of the cylinder the menu's curve draws monitors on (none: flat), what
+    /// a monitor not bent by hand, and a new one, follows.
+    fn menu_radius(&self, s: &Settings) -> Option<f32> {
         self.curve_factor(s).map(|f| f * self.radius)
+    }
+
+    /// How display `id` is drawn: a window panel flat, and every display flat where the
+    /// runtime draws no curved layers; one bent by hand round its own angle; the others
+    /// as the menu's curve says. What the room's rules, the hands and the layers take.
+    pub fn curve_of(&self, id: DisplayKey, s: &Settings) -> Option<Bend> {
+        self.curves(s).of(id)
+    }
+
+    /// How each display is drawn (see [`World::curve_of`]).
+    fn curves(&self, s: &Settings) -> Curves<'_> {
+        Curves {
+            supported: self.curve_supported,
+            screens: &self.screens,
+            bends: &self.bends,
+            menu: self.menu_radius(s),
+        }
+    }
+
+    /// Whether any display may be drawn curved: the menu's curve, or one bent by hand.
+    fn any_curved(&self, s: &Settings) -> bool {
+        self.curve_supported && (self.menu_radius(s).is_some() || self.has_own_bends())
+    }
+
+    /// Whether a monitor is bent by hand (the menu shows "Custom" then).
+    pub fn has_own_bends(&self) -> bool {
+        !self.bends.is_empty()
     }
 
     /// The height of display `id` where it goes.
@@ -793,11 +855,9 @@ impl World {
         Some(p.width * (h as f32 / w as f32))
     }
 
-    /// Display `id` at `p`, `height` high, as drawn: on the cylinder of the curve `s`
-    /// says, but a window panel, which is flat. What the room's rule takes (see
-    /// `space::cut`).
+    /// Display `id` at `p`, `height` high, as drawn (see [`World::curve_of`]). What the
+    /// room's rule takes (see `space::cut`).
     fn face(&self, s: &Settings, id: DisplayKey, p: &Placement, height: f32) -> Face {
-        let curve = self.curve_radius(s).filter(|_| !self.is_window(id));
-        Face::shown(*p, height, curve)
+        Face::shown(*p, height, self.curve_of(id, s))
     }
 }

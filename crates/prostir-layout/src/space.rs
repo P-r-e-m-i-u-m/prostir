@@ -805,23 +805,52 @@ fn cuts(a: &Placement, ah: f32, b: &Placement, bh: f32) -> bool {
     }
 }
 
-/// The radius of the cylinder a curved monitor `width` wide is drawn on, for the
-/// arrangement's `curve` radius (the same as the headset draws it): at least
-/// `width / sqrt(3)`, so its arc spans no more than [`MOST_ARC`]. A monitor that wide
-/// for its curve is drawn on a wider cylinder, flatter.
-pub fn arc_radius(width: f32, curve: f32) -> f32 {
-    curve.max(width / 3f32.sqrt())
-}
-
 /// The most a curved monitor's arc spans (120 degrees, the owner's limit): wider, a
 /// monitor would curl round the eye (5120 px on "Strong" was nearly half a cylinder,
 /// its middle 1.2 m behind its edges).
 pub const MOST_ARC: f32 = 2.0 * std::f32::consts::FRAC_PI_3;
 
+/// An arc this short (radians, a twentieth of a degree) is drawn flat: the cylinder
+/// would be hundreds of metres wide, and its bow less than a tenth of a millimetre on
+/// a monitor a metre wide.
+pub const FLATTEST_ARC: f32 = 0.001;
+
+/// How a monitor is curved round its up axis, whatever its width: the picture is laid
+/// along the arc, as long as it is wide (see [`Face::shown`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Bend {
+    /// On a cylinder of this radius (metres), the arrangement's curve: a wider monitor
+    /// goes further round it, but never past [`MOST_ARC`] (a wider one is drawn on a
+    /// wider cylinder, flatter).
+    Radius(f32),
+    /// Round this angle (radians, at most [`MOST_ARC`]) however wide it is made: the
+    /// monitor's own bend, which keeps its shape as it is resized or the arrangement
+    /// is scaled round the eye.
+    Angle(f32),
+}
+
+impl Bend {
+    /// The radius of the cylinder a monitor `width` wide (along its arc) is drawn on.
+    /// Infinite where its arc is no arc at all.
+    pub fn radius(self, width: f32) -> f32 {
+        match self {
+            Self::Radius(r) => r.max(width / MOST_ARC),
+            Self::Angle(a) => width / a.min(MOST_ARC),
+        }
+    }
+
+    /// How far round its cylinder a monitor `width` wide goes (radians).
+    pub fn angle(self, width: f32) -> f32 {
+        match self {
+            Self::Radius(r) => (width / r).min(MOST_ARC),
+            Self::Angle(a) => a.min(MOST_ARC),
+        }
+    }
+}
+
 /// A monitor's face in the room: its flat chord (`at`, `height` high) and, when curved,
-/// the radius of the cylinder it is drawn on, as drawn (see [`arc_radius`]). The chord
-/// is what is seen from the eye and how the layout lines monitors up; the room's rule
-/// that none cuts into another takes the face as drawn (see [`cut`]).
+/// the radius of the cylinder it is drawn on, as drawn (see [`Face::shown`]). The room's
+/// rule that none cuts into another takes the face as drawn (see [`cut`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Face {
     pub at: Placement,
@@ -839,13 +868,29 @@ impl Face {
         }
     }
 
-    /// A face as it is shown: curved on the cylinder of [`arc_radius`] for the
-    /// arrangement's `curve` radius, flat without one.
-    pub fn shown(at: Placement, height: f32, curve: Option<f32>) -> Self {
+    /// The face of a picture placed at `at` (`at.width` the picture's width, along its
+    /// arc when curved, `at.position` its middle), as it is shown: flat without a
+    /// `bend`. Curved, its arc is as long as the picture is wide, so the picture is not
+    /// stretched; its middle stays where the picture's is, and its edges come in and
+    /// towards the eye, along the normal: bending a monitor pushes nothing aside.
+    pub fn shown(at: Placement, height: f32, bend: Option<Bend>) -> Self {
+        let Some(bend) = bend.filter(|b| b.angle(at.width) >= FLATTEST_ARC) else {
+            return Self::flat(at, height);
+        };
+        let r = bend.radius(at.width);
+        let half = bend.angle(at.width) / 2.0;
+        // The bow behind the chord, `r (1 - cos half)`, written so it keeps its bits
+        // for small angles.
+        let bow = 2.0 * r * m::powi(m::sin(half / 2.0), 2);
+        let chord = Placement {
+            position: at.position + at.normal() * bow,
+            rotation: at.rotation,
+            width: 2.0 * r * m::sin(half),
+        };
         Self {
-            at,
+            at: chord,
             height,
-            radius: curve.map(|c| arc_radius(at.width, c)),
+            radius: Some(r),
         }
     }
 

@@ -341,9 +341,7 @@ impl Draw<'_> {
         let Some(place) = world.shown(id) else {
             return;
         };
-        let curve = world
-            .curve_radius(model.settings())
-            .filter(|_| !world.is_window(id));
+        let curve = world.curve_of(id, model.settings());
         let (point, _) = layout::image_point(place, world.height_of(id), curve, uv);
         for k in 0..3 {
             let phase = (t * 3.0 - k as f32 * 0.33).rem_euclid(1.0);
@@ -520,9 +518,7 @@ fn carried_at(model: &Model, hands: &Hands, h: usize) -> Option<Vec3> {
         Thing::Display(id) => (
             *world.shown(id)?,
             world.height_of(id),
-            world
-                .curve_radius(model.settings())
-                .filter(|_| !world.is_window(id)),
+            world.curve_of(id, model.settings()),
         ),
         Thing::Menu => {
             let m = world.menu();

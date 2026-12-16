@@ -326,7 +326,9 @@ impl Trial {
     /// Every pair of displays cutting into each other. With `exact`, or curved, as
     /// drawn, by the brute-force test (`space::reference`), the deepest noted.
     fn cutting(&self) -> Vec<(u32, u32)> {
-        if self.exact || self.sim.world.curve_radius(&self.sim.s).is_some() {
+        let world = &self.sim.world;
+        let curved = world.curve_factor(&self.sim.s).is_some() || world.has_own_bends();
+        if self.exact || curved {
             return self.cutting_as_drawn();
         }
         // Further apart than both reach: they cannot.
@@ -353,14 +355,10 @@ impl Trial {
         use prostir_layout::space::{Face, reference};
         const STEP: f64 = 0.001;
         let world = &self.sim.world;
-        let curve = world.curve_radius(&self.sim.s);
         let all: Vec<(u32, Face)> = self
             .shown_displays()
             .into_iter()
-            .map(|(n, p, h)| {
-                let curve = curve.filter(|_| !world.is_window(k(n)));
-                (n, Face::shown(p, h, curve))
-            })
+            .map(|(n, p, h)| (n, Face::shown(p, h, world.curve_of(k(n), &self.sim.s))))
             .collect();
         // Deeper than a tenth of a millimetre: how deep, noted.
         const NOTED: f64 = 0.0001;
@@ -2445,8 +2443,10 @@ const SEEN_STEPS: [Step; 11] = [
 /// what changes the arrangement: no monitor hides any bit of one from the eye, nor more
 /// than 3 % from an eye leaning 10 cm away (plans/pc-display-placement.md), but on the
 /// desks with no room for them within 60° and 1.5 m under the eyes, counted: no more
-/// of those than now (35 of 200, 37 leaning, the most hidden on each 14 % in the
-/// median), mostly desks whose monitors reach round further than the eye sees.
+/// of those than now (36 of 200, 38 leaning, the most hidden on each 14 % in the
+/// median), mostly desks whose monitors reach round further than the eye sees. One
+/// more of each since a curved monitor keeps its arc's length (2026-12-16): turned
+/// curved, its edges come towards the eye, and over a PC display below it.
 #[test]
 fn the_pcs_displays_are_seen_whole_on_many_desks() {
     let seen = pcs_seen_whole(&SEEN_STEPS, 200, layout::Limits::default());
@@ -2454,7 +2454,7 @@ fn the_pcs_displays_are_seen_whole_on_many_desks() {
     let all = |v: &[String]| v.join("\n");
     let center: Vec<String> = seen.center.iter().map(|c| c.1.clone()).collect();
     assert!(
-        seen.center.len() <= 35 && seen.leaning.len() <= 37 && seen.median() <= 0.15,
+        seen.center.len() <= 36 && seen.leaning.len() <= 38 && seen.median() <= 0.15,
         "{}:\n{}\nleaning:\n{}",
         seen.summary(),
         all(&center),

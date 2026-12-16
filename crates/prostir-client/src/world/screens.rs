@@ -14,13 +14,14 @@ use crate::{clarity, layout};
 use glam::Vec2;
 use glam::Vec3;
 use log::info;
+use prostir_layout::space::Bend;
 use prostir_proto::state::ReqId;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
 #[cfg(feature = "preview")]
 use super::shown_at;
-use super::{Adding, Kind, PLACEHOLDER_FOR, World, listed, stream, streams, window};
+use super::{Adding, Curves, Kind, PLACEHOLDER_FOR, World, listed, stream, streams, window};
 
 impl World {
     // ---- Laying out ----
@@ -154,6 +155,7 @@ impl World {
             return;
         }
         let others = self.pc_obstacles();
+        let curves = self.curves(s);
         let clear = layout::Clear {
             group: &group,
             others: &others,
@@ -162,7 +164,7 @@ impl World {
             floor: self.floor,
             bounds: self.bounds,
             limits: self.pc_limits,
-            curve: self.curve_radius(s),
+            bend_of: &|k| curves.of(k),
         };
         let mut work = 0;
         let cleared = layout::clear_group(&clear, &mut work);
@@ -229,6 +231,7 @@ impl World {
     pub(super) fn pc_depths_now(&self, s: &Settings) -> Vec<layout::Allowed<DisplayKey>> {
         let group = self.group_places(s);
         let others = self.pc_obstacles();
+        let curves = self.curves(s);
         layout::seen_depths(&layout::Clear {
             group: &group,
             others: &others,
@@ -237,7 +240,7 @@ impl World {
             floor: self.floor,
             bounds: self.bounds,
             limits: self.pc_limits,
-            curve: self.curve_radius(s),
+            bend_of: &|k| curves.of(k),
         })
     }
 
@@ -251,16 +254,18 @@ impl World {
             .collect()
     }
 
-    /// Where each of `monitors` that has a place stands, and how high it is.
+    /// Where each of `monitors` that has a place stands, how high it is, and how it is
+    /// curved.
     pub(super) fn placed_heights(
         &self,
+        s: &Settings,
         monitors: &[(DisplayKey, u32, u32)],
-    ) -> Vec<(Placement, f32)> {
+    ) -> Vec<(Placement, f32, Option<Bend>)> {
         monitors
             .iter()
             .filter_map(|m| {
                 let p = *self.placements.get(&m.0)?;
-                Some((p, self.height_at(m.0, &p)?))
+                Some((p, self.height_at(m.0, &p)?, self.curve_of(m.0, s)))
             })
             .collect()
     }
@@ -303,6 +308,10 @@ impl World {
             self.sized,
         ));
         self.placements.extend(laid);
+        // The preset lays the pictures out as if flat: a curved one's edges come
+        // towards the eye, and may go into a neighbour nearer than it; put apart as
+        // drawn once nothing is held.
+        self.recurve |= self.any_curved(s);
         self.drop_waiting_places();
         self.pc_clear_due = true;
         self.pc_base.clear();
@@ -367,7 +376,7 @@ impl World {
                             m.0,
                             (m.1, m.2),
                             &a.place,
-                            ((self.center, self.tilt), self.curve_radius(s)),
+                            ((self.center, self.tilt), &|k| self.curve_of(k, s)),
                         ) =>
                 {
                     (a.place, false)
@@ -431,7 +440,7 @@ impl World {
             return (place, false);
         }
         let waits = layout::place_waiting(
-            &self.placements,
+            (&self.placements, &|k| self.curve_of(k, s)),
             &self.sizes,
             size,
             self.center,
@@ -454,7 +463,7 @@ impl World {
         any: bool,
     ) -> (Placement, bool) {
         layout::place_in_view(
-            &self.placements,
+            (&self.placements, &|k| self.curve_of(k, s)),
             &self.sizes,
             size,
             self.center,
@@ -467,12 +476,12 @@ impl World {
     }
 
     /// The circle new monitors go on, how large they are made, and the cylinder they
-    /// are drawn on.
+    /// are drawn on: the menu's curve, which a new monitor follows.
     fn circle(&self, s: &Settings) -> layout::Circle {
         layout::Circle {
             radius: self.radius,
             sizes: self.sized,
-            curve: self.curve_radius(s),
+            curve: self.menu_radius(s),
         }
     }
 
@@ -483,7 +492,13 @@ impl World {
     pub(super) fn make_room_for(&mut self, s: &Settings, id: DisplayKey) {
         self.pc_clear_due = true;
         let group = self.placed_group();
-        let curve = self.curve_radius(s);
+        // Not `self.curves`: the places change while it is asked.
+        let curves = Curves {
+            supported: self.curve_supported,
+            screens: &self.screens,
+            bends: &self.bends,
+            menu: self.menu_radius(s),
+        };
         layout::make_room(
             &mut self.placements,
             &self.sizes,
@@ -491,7 +506,7 @@ impl World {
             s.preset == Preset::Wall,
             &group,
             id,
-            curve,
+            &|k| curves.of(k),
         );
     }
 
@@ -611,7 +626,7 @@ impl World {
                 let (w, _) =
                     stream(&self.screens, *id).or_else(|| self.placed_for.get(id).copied())?;
                 let per_pixel = p.width / w.max(1) as f32;
-                Some((per_pixel, clarity::shown(p, w, eye, None, ppd)))
+                Some((per_pixel, clarity::shown(p, w, eye, ppd)))
             })
             .collect();
         if standing.is_empty() {

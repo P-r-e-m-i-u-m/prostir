@@ -20,8 +20,7 @@ impl World {
     /// The bounds for monitor `id` as it is drawn (curved or flat), with nothing
     /// loosened.
     pub(super) fn shaped_bounds(&self, s: &Settings, id: DisplayKey) -> layout::Bounds {
-        let curved = self.curve_radius(s).is_some() && !self.is_window(id);
-        self.bounds.shaped(curved)
+        self.bounds.shaped(self.curve_of(id, s).is_some())
     }
 
     /// The bounds for monitor `id` at `was`, seen from `head`: loosened as far as it
@@ -101,8 +100,7 @@ impl World {
         );
         let own = |k| self.physical().iter().any(|p| p.0 == k);
         let held = |k| self.held_by_other(k, slot).is_some();
-        let radius = self.curve_radius(s);
-        let curve = |k| radius.filter(|_| !self.is_window(k));
+        let curve = |k| self.curve_of(k, s);
         if apart.sync(&self.placements, self.standing(), seen, own, held, curve) {
             self.full = None;
         }

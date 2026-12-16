@@ -89,8 +89,9 @@ impl World {
             return;
         }
         info!(
-            "curve {:?}: {} pairs cut into each other, put apart",
-            self.curve_radius(s),
+            "curve {:?}, {} bent by hand: {} pairs cut into each other, put apart",
+            self.menu_radius(s),
+            self.bends.len(),
             owed.len()
         );
         self.owed.extend(owed);

@@ -17,7 +17,7 @@ use prostir_layout::m;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use super::{Clear, HIDDEN, Kind, World, shown_at, streams};
+use super::{Clear, Curves, HIDDEN, World, shown_at, streams};
 
 /// Focus mode: how bright a monitor without the mouse is.
 const DIMMED: f32 = 0.4;
@@ -302,7 +302,7 @@ impl World {
         if !opened
             && !hides
             && !unseen(&self.placements)
-            && !layout::cut_any(&self.placements, &laid, self.curve_radius(s))
+            && !layout::cut_any(&self.placements, &laid, &|k| self.curve_of(k, s))
         {
             info!("out of view: the arrangement taken {radius:.2} m away");
             self.radius = radius;
@@ -358,7 +358,6 @@ impl World {
         glued: &[(DisplayKey, DisplayKey)],
     ) -> Vec<(DisplayKey, DisplayKey)> {
         let mut kept = Vec::new();
-        let curve = self.curve_radius(s);
         // The first display of the PC itself that shows is lined up as a laptop's
         // screen; the others go with it, standing to it as they stood (they are not
         // lined up, and so cover no monitor the first one does not).
@@ -380,8 +379,9 @@ impl World {
             lid,
             glued,
             Some(&mut kept),
-            curve,
+            &|k| self.curve_of(k, s),
         );
+        let was = self.any_curved(s).then(|| self.placements.clone());
         // Window panels (and anything not laid out) stay as they are.
         self.placements.extend(lined);
         if let (Some(from), Some(to)) = (lid_was, lid.and_then(|id| self.placements.get(&id))) {
@@ -401,14 +401,15 @@ impl World {
             .filter(|m| !group.contains(&m.0))
             .copied()
             .collect();
-        let rest = self.placed_heights(&rest);
+        let rest = self.placed_heights(s, &rest);
         let frame = layout::frame(self.center, self.tilt);
         let down = group
             .iter()
             .filter_map(|id| {
                 let p = *self.placements.get(id)?;
                 let h = self.height_at(*id, &p)?;
-                Some(layout::clear_along_up(p, h, (&rest, curve), &frame, -1.0))
+                let bend = self.curve_of(*id, s);
+                Some(layout::clear_along_up((p, h, bend), &rest, &frame, -1.0))
             })
             .fold(0.0f32, f32::max);
         if down > 0.0 {
@@ -418,7 +419,30 @@ impl World {
                 }
             }
         }
+        if let Some(was) = was {
+            self.curved_lined_up(s, was);
+        }
         kept
+    }
+
+    /// Lined up as if flat, curved pictures whose edges come towards the eye may go into
+    /// a neighbour (one turned more than a quarter round from it, monitors wrapped round
+    /// the head): those are put apart as drawn now. Where they cannot be, and did not cut
+    /// as they stood (`was`), they stay as they stood.
+    fn curved_lined_up(&mut self, s: &Settings, was: BTreeMap<DisplayKey, Placement>) {
+        let cuts = |w: &Self, p: &BTreeMap<DisplayKey, Placement>| {
+            layout::cut_any(p, &w.sizes, &|k| w.curve_of(k, s))
+        };
+        if !cuts(self, &self.placements) {
+            return;
+        }
+        if !self.holding() && !self.in_resize() {
+            self.apart_as_curved(s);
+        }
+        if cuts(self, &self.placements) && !cuts(self, &was) {
+            info!("lined up, curved monitors would cut into each other: left as they stood");
+            self.placements = was;
+        }
     }
 
     /// Swaps the places of monitor `id` and its neighbour `delta` along in the order.
@@ -454,7 +478,14 @@ impl World {
             self.placements.insert(id, to_b);
             self.placements.insert(other, to_a);
             self.rearranged = true;
-            let (group, curve) = (self.placed_group(), self.curve_radius(s));
+            let group = self.placed_group();
+            // Not `self.curves`: the places change while it is asked.
+            let curves = Curves {
+                supported: self.curve_supported,
+                screens: &self.screens,
+                bends: &self.bends,
+                menu: self.menu_radius(s),
+            };
             for moved in [other, id] {
                 layout::make_room(
                     &mut self.placements,
@@ -463,7 +494,7 @@ impl World {
                     wall,
                     &group,
                     moved,
-                    curve,
+                    &|k| curves.of(k),
                 );
             }
             self.pc_clear_due = true;
@@ -513,15 +544,14 @@ impl World {
                 .stream
                 .map(|_| (screen.appear.unwrap_or(0.0) + dt / 0.3).min(1.0));
         }
-        self.clarify(s);
+        self.clarify();
     }
 
     /// How sharp each monitor's layer is shown, worked out again for those whose place
     /// (where it goes, not where it is drawn on its way), stream width, curve, the eye
     /// or the choices of "For development" changed since (see [`Clear`]). Nothing is
     /// allocated once each monitor has its entry.
-    fn clarify(&mut self, s: &Settings) {
-        let curve = self.curve_radius(s);
+    fn clarify(&mut self) {
         let (eye, ppd, dev) = (self.center.0, self.ppd, self.dev);
         let Self {
             placements,
@@ -533,18 +563,16 @@ impl World {
                 screen.clear = None;
                 continue;
             };
-            let window = screen.listed.is_some_and(|l| l.kind == Kind::Window);
-            let curve = curve.filter(|_| !window);
-            let made_for = (*at, width, eye, curve, dev);
+            let made_for = (*at, width, eye, dev);
             if screen.clear.is_some_and(|c| c.made_for == made_for) {
                 continue;
             }
-            let scale = ppd.map(|ppd| clarity::shown(at, width, eye, curve, ppd));
+            let scale = ppd.map(|ppd| clarity::shown(at, width, eye, ppd));
             // Supersampled before by the scale, or not: it changes only well past the
             // line (see `clarity::quality`).
             let was = screen
                 .clear
-                .filter(|c| c.made_for.4.super_sampling == clarity::Filter::Auto)
+                .filter(|c| c.made_for.3.super_sampling == clarity::Filter::Auto)
                 .map(|c| c.quality.super_sampling);
             screen.clear = Some(Clear {
                 made_for,

@@ -703,7 +703,7 @@ fn a_wide_monitor_waits_where_it_covers_nothing() {
             k(4),
             WIDE,
             &waiting.place,
-            (at, None)
+            (at, &|_| None)
         ),
         "the placeholder covers none of the three"
     );
@@ -957,7 +957,7 @@ fn the_preset_never_makes_a_monitor_smaller_than_the_standard_size() {
     for lid in [false, true] {
         let (sim, standard) = (start(Some(25.0), lid), start(None, lid));
         for (n, w) in [(1, 2560), (2, 2560), (3, 1440)] {
-            let was = clarity::shown(&standard.place(k(n)), w, Vec3::ZERO, None, 25.0);
+            let was = clarity::shown(&standard.place(k(n)), w, Vec3::ZERO, 25.0);
             let now = scale_of(&sim, n);
             assert!(now >= was - 1e-3, "{lid} {n}: {now}, standard {was}");
             assert!(lid || (0.9..1.0).contains(&now), "{n}: {now}");

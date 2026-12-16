@@ -663,7 +663,7 @@ fn no_scene_and_no_arrangement_has_a_nan() {
         let frame = Frame::upright(Vec3::ZERO, 0.0);
         let gaze = Vec3::new(rng.float(-1.0, 1.0), rng.float(-1.0, 1.0), -1.0);
         let px = any_px(&mut rng);
-        let new = place_new(&monitors, &frame, gaze, px, None, &limits);
+        let new = place_new(&monitors, &frame, gaze, px, None, (&limits, &|_| None));
         assert!(finite(&new), "{case}: new {px:?} at {new:?}");
         let into = into_row(&monitors, &frame, gaze, px, None, true, size);
         assert!(

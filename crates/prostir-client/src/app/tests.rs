@@ -2960,7 +2960,7 @@ fn the_pcs_pointer_is_drawn_over_its_monitor() {
     // The whole picture the look is drawn in: 256 of the picture's 2560 pixels wide
     // (along the arc on a curve), 256 of its 1440 high.
     let p = m.quad.at;
-    let width = layout::image_width(&p, m.curve);
+    let width = layout::image_width(&p);
     assert!(
         (quad.at.width - width * 256.0 / 2560.0).abs() < 1e-5,
         "{quad:?}"
