@@ -86,7 +86,7 @@ async-channel = "2"
 
 # Where Windows keeps a user's settings (the known folder of roaming application data).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_System_Com"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell", "Win32_System_Com"] }
 
 # The Linux desktops (feature `desktop`): Wayland, PipeWire, GPU buffers, the tray on
 # the session bus. On Windows the feature turns none of them on.
