@@ -12,7 +12,7 @@ use crate::layout::{Begin, Placement, Role, Rule};
 use crate::persist::File;
 use crate::settings::Settings;
 use log::info;
-use prostir_layout::space;
+use prostir_layout::space::{self, Bend, SNAPS_FLAT};
 use std::time::Instant;
 
 impl World {
@@ -49,6 +49,134 @@ impl World {
         }
         self.save_layout();
         stuck
+    }
+
+    /// Each monitor whose curve changed and that cuts into another as drawn takes the
+    /// largest bend between where it was clear and its curve now that does not: the
+    /// rule of a hand's bend, which stops where the others cannot make room. Its size
+    /// stays. The bend is its own from then on, so the menu says "Custom". True where
+    /// one was bent less.
+    pub(in super::super) fn fit_bends(&mut self, s: &Settings, fit: Fit) -> bool {
+        let shown: Vec<(DisplayKey, f32)> = self
+            .sizes
+            .iter()
+            .filter_map(|&(id, w, h)| {
+                let p = self.placements.get(&id)?;
+                Some((id, p.width * h as f32 / w.max(1) as f32))
+            })
+            .collect();
+        let mut fitted = false;
+        // Twice: one bent less may leave room for its neighbour, passed over first.
+        for _ in 0..2 {
+            for &(id, _) in &shown {
+                let clean = |w: &mut Self| !w.cuts_any(s, &[id]);
+                fitted |= self.fit_many(s, &[id], fit, &clean);
+            }
+        }
+        fitted
+    }
+
+    /// Whether one of `ids` cuts into another display as drawn.
+    pub(in super::super) fn cuts_any(&self, s: &Settings, ids: &[DisplayKey]) -> bool {
+        let height = |k: DisplayKey, p: &Placement| {
+            let (_, w, h) = self.sizes.iter().find(|m| m.0 == k)?;
+            Some(p.width * *h as f32 / (*w).max(1) as f32)
+        };
+        ids.iter().any(|&id| {
+            let Some((p, h)) = self
+                .placements
+                .get(&id)
+                .and_then(|p| Some((p, height(id, p)?)))
+            else {
+                return false;
+            };
+            let mine = self.face(s, id, p, h);
+            self.sizes.iter().any(|&(o, ..)| {
+                o != id
+                    && self.placements.get(&o).is_some_and(|q| {
+                        height(o, q).is_some_and(|oh| space::cut(&mine, &self.face(s, o, q, oh)))
+                    })
+            })
+        })
+    }
+
+    /// Monitors `ids`, where their curves changed as `fit` says and `clean` does not
+    /// hold, bent together the same share of the way from where they were clear to
+    /// their curves now, the largest for which it holds (see [`World::fit_bends`]).
+    /// True where they were bent less.
+    pub(in super::super) fn fit_many(
+        &mut self,
+        s: &Settings,
+        ids: &[DisplayKey],
+        fit: Fit,
+        clean: &dyn Fn(&mut Self) -> bool,
+    ) -> bool {
+        if !self.curve_supported || self.cinema {
+            return false;
+        }
+        // Each: its own bend before, where it was clear, its curve now.
+        let mut ways: Vec<(DisplayKey, Option<f32>, f32, f32)> = Vec::new();
+        for &id in ids {
+            if self.is_window(id) || !self.streams(id) || ways.iter().any(|w| w.0 == id) {
+                continue;
+            }
+            let Some(width) = self.placements.get(&id).map(|p| p.width) else {
+                continue;
+            };
+            let own = self.bends.get(&id).copied();
+            let now = self.curve_of(id, s).map_or(0.0, |b| b.angle(width));
+            let from = match fit {
+                Fit::Menu(_) if own.is_some() => continue,
+                Fit::Menu(was) => was.map_or(0.0, |r| Bend::Radius(r).angle(width)),
+                Fit::Flat => 0.0,
+            };
+            if (now - from).abs() > 1e-6 {
+                ways.push((id, own, from, now));
+            }
+        }
+        if ways.is_empty() {
+            return false;
+        }
+        let at = |t: f32, from: f32, now: f32| {
+            let angle = from + (now - from) * t;
+            // Less than flat is flat, as a hand's bend snaps (and the files say).
+            if angle < SNAPS_FLAT { 0.0 } else { angle }
+        };
+        let holds = |w: &mut Self, t: f32| {
+            for &(id, _, from, now) in &ways {
+                w.bends.insert(id, at(t, from, now));
+            }
+            let held = clean(w);
+            for &(id, own, ..) in &ways {
+                match own {
+                    Some(a) => w.bends.insert(id, a),
+                    None => w.bends.remove(&id),
+                };
+            }
+            held
+        };
+        if clean(self) || !holds(self, 0.0) {
+            return false;
+        }
+        let (mut lo, mut hi) = (0.0f32, 1.0f32);
+        for _ in 0..12 {
+            let mid = (lo + hi) / 2.0;
+            if holds(self, mid) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        for &(id, _, from, now) in &ways {
+            let angle = at(lo, from, now);
+            info!(
+                "no room for {id:?} bent {:.1} degrees: {:.1}",
+                now.to_degrees(),
+                angle.to_degrees()
+            );
+            self.bends.insert(id, angle);
+        }
+        true
     }
 
     /// The curve was turned on or off, the cylinder it is drawn on changed, or monitors
@@ -356,4 +484,14 @@ impl World {
             self.save_layout();
         }
     }
+}
+
+/// Where [`World::fit_bends`] takes a monitor to have stood clear.
+#[derive(Debug, Clone, Copy)]
+pub(in super::super) enum Fit {
+    /// The menu's curve changed from this radius (none: flat): those that follow it
+    /// were clear drawn on it; those bent by hand did not change.
+    Menu(Option<f32>),
+    /// Laid out or loaded by their arcs: each was clear flat.
+    Flat,
 }

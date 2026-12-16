@@ -135,6 +135,8 @@ impl World {
             lined
         };
         self.further_into_view(s, &glued);
+        // Lined up by their arcs: a curved one's edges may go into a neighbour.
+        self.recurve |= self.any_curved(s);
         self.pc_clear_due = true;
         self.pc_base.clear();
         self.pc_by_hand = false;

@@ -539,7 +539,9 @@ impl<K: Key> Search<'_, K> {
         for g in c.group {
             let p = turned(&g.1, t);
             let h = g.2 * t.scale;
-            let looks = self.eyes.map(|e| Look::new(&p, h, e));
+            // Seen by its chord as drawn, as the others are.
+            let mine = space::Face::shown(p, h, (c.bend_of)(g.0));
+            let looks = self.eyes.map(|e| Look::new(&mine.at, h, e));
             for (i, o) in c.others.iter().enumerate() {
                 let (base_eye, base_lean) = c
                     .base
@@ -547,12 +549,10 @@ impl<K: Key> Search<'_, K> {
                     .find(|b| b.0 == g.0 && b.1 == o.0)
                     .map_or((0.0, 0.0), |b| (b.2, b.3));
                 let seen = &self.seen[i];
-                let cut = space::cut(
-                    &space::Face::shown(p, h, (c.bend_of)(g.0)),
-                    &space::Face::drawn(o.1, o.2, (c.bend_of)(o.0)),
-                );
+                let cut = space::cut(&mine, &space::Face::drawn(o.1, o.2, (c.bend_of)(o.0)));
                 // Hung from it: no lean shows more of one than the eye does.
-                let edge = !looks[0].apart_by(&seen[0], APART) && at_edge((&p, h), (&o.1, o.2));
+                let edge =
+                    !looks[0].apart_by(&seen[0], APART) && at_edge((&mine.at, h), (&o.1, o.2));
                 let (mut from_eye, mut most) = (f64::MIN, f64::MIN);
                 for (e, look) in looks.iter().enumerate() {
                     if e > 0 && edge {

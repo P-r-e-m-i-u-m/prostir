@@ -543,6 +543,10 @@ pub struct World {
     /// and the displays they were then (see [`World::apart_as_curved`]).
     curved_for: Option<f32>,
     curved_among: Vec<DisplayKey>,
+    /// The curves changed so (see `grabs::Fit`) and the PC's displays are still to be
+    /// cleared of the monitors: those that leave them no room keep the largest bend
+    /// that does (see [`World::fit_many`]).
+    curve_from: Option<grabs::Fit>,
     /// The bends of monitors changed other than by a hand (the menu, a profile): they
     /// are put apart as drawn once nothing is held.
     recurve: bool,
@@ -682,6 +686,7 @@ impl World {
             floor: None,
             pc_clear_due: false,
             curved_for: None,
+            curve_from: None,
             curved_among: Vec::new(),
             recurve: false,
             pc_base: Vec::new(),

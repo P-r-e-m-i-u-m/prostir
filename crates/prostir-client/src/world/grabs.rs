@@ -11,3 +11,4 @@ mod resize;
 
 pub use bend::{BendStart, HandleSet};
 pub(super) use bend::{Bending, Bent};
+pub(super) use release::Fit;

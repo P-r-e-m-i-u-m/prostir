@@ -4,6 +4,7 @@
 //! These are methods of [`World`]. The fields they work on are in `World` itself, in
 //! the parent module.
 
+use super::grabs::Fit;
 use crate::ids::{DisplayKey, PcId, Thing};
 use crate::layout::{DeskMap, Desktop, PixelSize};
 use crate::persist::File;
@@ -628,10 +629,18 @@ impl World {
                 .map(|m| m.0)
                 .eq(self.curved_among.iter().copied());
         if still && (curve != self.curved_for || others || self.recurve) {
+            let was = self.curved_for;
+            let menu = curve != was;
             self.curved_for = curve;
             self.recurve = false;
             self.curved_among = self.sizes.iter().map(|m| m.0).collect();
             self.apart_as_curved(s);
+            // Where the others could not make room, the monitor bends no further than
+            // fits, as a hand bend stops (`design/headset-controls.md`).
+            let fit = if menu { Fit::Menu(was) } else { Fit::Flat };
+            self.fit_bends(s, fit);
+            self.curve_from = Some(fit);
+            self.pc_clear_due = true;
         }
         if !curved && self.curved_for.is_none() {
             // Flat, and put apart as flat: which displays there were is asked again only
@@ -641,6 +650,7 @@ impl World {
         if self.pc_clear_due && still {
             self.pc_clear_due = false;
             self.clear_pc_group(s);
+            self.curve_from = None;
         }
         // A group a hand put, and what is allowed where there was no room, stay so
         // after a restart.

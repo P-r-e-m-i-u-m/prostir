@@ -150,24 +150,10 @@ impl World {
     /// bad place, and how deep the group is seen into the monitors there is allowed
     /// from then on (said in the log).
     pub(super) fn clear_pc_group(&mut self, s: &Settings) {
-        let group = self.group_places(s);
-        if !group.iter().any(|g| self.placements.contains_key(&g.0)) {
+        let Some((cleared, work)) = self.pc_cleared(s) else {
             return;
-        }
-        let others = self.pc_obstacles(s);
-        let curves = self.curves(s);
-        let clear = layout::Clear {
-            group: &group,
-            others: &others,
-            base: &self.pc_base,
-            frame: layout::frame(self.center, self.tilt),
-            floor: self.floor,
-            bounds: self.bounds,
-            limits: self.pc_limits,
-            bend_of: &|k| curves.of(k),
         };
-        let mut work = 0;
-        let cleared = layout::clear_group(&clear, &mut work);
+        let group = self.group_places(s);
         let turn = match cleared {
             layout::Cleared::Stays => return,
             layout::Cleared::Moved(t) => {
@@ -175,6 +161,25 @@ impl World {
                 Some(t)
             }
             layout::Cleared::Least(t, depths) => {
+                // Just after the curves changed: the monitors in the way bend no further
+                // than leaves the displays room, and they are cleared again.
+                if let Some(fit) = self.curve_from.take() {
+                    // The monitors in the way and the whole group, which curves too.
+                    let ids: Vec<DisplayKey> = depths
+                        .iter()
+                        .map(|d| d.1)
+                        .chain(group.iter().map(|g| g.0))
+                        .collect();
+                    // Room for the displays, and the monitors bent less cut into nothing.
+                    let room = |w: &mut Self| {
+                        !w.cuts_any(s, &ids)
+                            && w.pc_cleared(s)
+                                .is_none_or(|c| !matches!(c.0, layout::Cleared::Least(..)))
+                    };
+                    if self.fit_many(s, &ids, fit, &room) {
+                        return self.clear_pc_group(s);
+                    }
+                }
                 log::warn!(
                     "no room for the PC's displays clear of the monitors ({work} looks): \
                      {} pairs seen into each other",
@@ -192,6 +197,30 @@ impl World {
             }
             self.save_layout();
         }
+    }
+
+    /// Where the PC's own displays are to go to be clear of the monitors, and how many
+    /// places were looked at; none when none of them is placed.
+    fn pc_cleared(&self, s: &Settings) -> Option<(layout::Cleared<DisplayKey>, usize)> {
+        let group = self.group_places(s);
+        if !group.iter().any(|g| self.placements.contains_key(&g.0)) {
+            return None;
+        }
+        let others = self.pc_obstacles(s);
+        let curves = self.curves(s);
+        let clear = layout::Clear {
+            group: &group,
+            others: &others,
+            base: &self.pc_base,
+            frame: layout::frame(self.center, self.tilt),
+            floor: self.floor,
+            bounds: self.bounds,
+            limits: self.pc_limits,
+            bend_of: &|k| curves.of(k),
+        };
+        let mut work = 0;
+        let cleared = layout::clear_group(&clear, &mut work);
+        Some((cleared, work))
     }
 
     /// What the PC's own displays are put clear of: every monitor placed whose height
