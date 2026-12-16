@@ -628,9 +628,11 @@ impl World {
                 .map(|m| m.0)
                 .eq(self.curved_among.iter().copied());
         if still && (curve != self.curved_for || others || self.recurve) {
+            let was = self.curved_for;
             self.curved_for = curve;
             self.recurve = false;
             self.curved_among = self.sizes.iter().map(|m| m.0).collect();
+            self.reglue_rows(s, was);
             self.apart_as_curved(s);
         }
         if !curved && self.curved_for.is_none() {

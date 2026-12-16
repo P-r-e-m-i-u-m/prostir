@@ -393,11 +393,21 @@ impl Trial {
             .collect()
     }
 
+    /// [`Trial::shown_displays`], each by its chord as drawn: the edges the eye sees.
+    fn seen_displays(&self) -> Vec<(u32, Placement, f32)> {
+        let (world, s) = (&self.sim.world, &self.sim.s);
+        let mut all = self.shown_displays();
+        for d in &mut all {
+            d.1 = Face::shown(d.1, d.2, world.curve_of(k(d.0), s)).at;
+        }
+        all
+    }
+
     /// Every display that hides more than [`HIDDEN`] of another from the eye: the one
     /// hidden, the one in front, how much is hidden, and how the two meet.
     fn hiding(&self) -> Vec<(u32, u32, f32, Meeting)> {
         let eye = self.sim.world.center.0;
-        let all = self.shown_displays();
+        let all = self.seen_displays();
         let mut out = Vec::new();
         for a in &all {
             for b in &all {
@@ -526,22 +536,32 @@ impl Trial {
                 Some((q, self.height(f, &q)))
             }))
             .collect();
-        let others: Vec<(Placement, f32)> = self
+        let others: Vec<(u32, Placement, f32)> = self
             .list
             .iter()
             .filter(|d| d.id.0 != m && !group.contains(&d.id.0))
             .filter_map(|d| {
                 let q = *self.sim.world.placement(k(d.id.0))?;
-                Some((q, self.height(d.id.0, &q)))
+                Some((d.id.0, q, self.height(d.id.0, &q)))
             })
             .collect();
         let eye = self.sim.world.center.0;
+        // Curved, each as drawn: its face for what goes through what, its chord for
+        // what is seen over what.
+        let bend = |n: u32| self.sim.world.curve_of(k(n), &self.sim.s);
+        let chord = |n: u32, p: &Placement, h: f32| Face::shown(*p, h, bend(n)).at;
         // The anchor as the hand drops it: the rest of the group goes where the room lets it.
         let troubles = moved.iter().take(1).any(|(p, ph)| {
-            others.iter().any(|(q, qh)| {
+            let pc = chord(m, p, *ph);
+            others.iter().any(|(o, q, qh)| {
+                let qc = chord(*o, q, *qh);
                 cut(p, *ph, q, *qh)
-                    || hidden_by(eye, (p, *ph), (q, *qh)) > HIDDEN
-                    || hidden_by(eye, (q, *qh), (p, *ph)) > HIDDEN
+                    || space::cut(
+                        &Face::shown(*p, *ph, bend(m)),
+                        &Face::shown(*q, *qh, bend(*o)),
+                    )
+                    || hidden_by(eye, (&pc, *ph), (&qc, *qh)) > HIDDEN
+                    || hidden_by(eye, (&qc, *qh), (&pc, *ph)) > HIDDEN
             })
         });
         if troubles || group.contains(&o) {
@@ -1235,7 +1255,7 @@ impl Trial {
         let m = all[rng.below(all.len())].0;
         self.sim.s.magnet = rng.f() < 0.5;
         self.sim.s.drag = [Drag::One, Drag::Row, Drag::All][rng.below(3)];
-        let k0 = self.sim.world.bend_start(k(m), &self.sim.s)?;
+        let k0 = self.sim.world.bend_start(k(m), &self.sim.s)?.k;
         let to = rng.f() * 3.0;
         for i in 1..=10 {
             let sim = &mut self.sim;
@@ -1294,7 +1314,7 @@ impl Trial {
     /// share.
     fn pc_hidden(&self) -> (Vec<Hid>, Vec<Hid>) {
         let eyes = self.eyes();
-        let all = self.shown_displays();
+        let all = self.seen_displays();
         let ms = self.monitors();
         let (mut center, mut leaning) = (Vec::new(), Vec::new());
         for a in all.iter().filter(|d| self.pcs.iter().any(|p| p.0 == d.0)) {
@@ -2476,10 +2496,8 @@ const SEEN_STEPS: [Step; 11] = [
 /// what changes the arrangement: no monitor hides any bit of one from the eye, nor more
 /// than 3 % from an eye leaning 10 cm away (plans/pc-display-placement.md), but on the
 /// desks with no room for them within 60° and 1.5 m under the eyes, counted: no more
-/// of those than now (36 of 200, 38 leaning, the most hidden on each 14 % in the
-/// median), mostly desks whose monitors reach round further than the eye sees. One
-/// more of each since a curved monitor keeps its arc's length (2026-12-16): turned
-/// curved, its edges come towards the eye, and over a PC display below it.
+/// of those than now (35 of 200, 37 leaning, the most hidden on each 14 % in the
+/// median), mostly desks whose monitors reach round further than the eye sees.
 #[test]
 fn the_pcs_displays_are_seen_whole_on_many_desks() {
     let seen = pcs_seen_whole(&SEEN_STEPS, 200, layout::Limits::default());
@@ -2487,7 +2505,7 @@ fn the_pcs_displays_are_seen_whole_on_many_desks() {
     let all = |v: &[String]| v.join("\n");
     let center: Vec<String> = seen.center.iter().map(|c| c.1.clone()).collect();
     assert!(
-        seen.center.len() <= 36 && seen.leaning.len() <= 38 && seen.median() <= 0.15,
+        seen.center.len() <= 35 && seen.leaning.len() <= 37 && seen.median() <= 0.15,
         "{}:\n{}\nleaning:\n{}",
         seen.summary(),
         all(&center),

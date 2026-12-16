@@ -474,6 +474,11 @@ fn bend_lines() {
         bends(&with("bend 0123456789abcdef:1 300"))[&key(1)],
         MOST_ARC
     );
+    // A hair off flat is flat, not a cylinder a thousand times its width.
+    for small in ["0.01", "3.99"] {
+        let line = format!("bend 0123456789abcdef:1 {small}");
+        assert_eq!(bends(&with(&line))[&key(1)], 0.0, "{small}");
+    }
     for bad in [
         "bend 0123456789abcdef:1 -5",
         "bend 0123456789abcdef:1 wide",

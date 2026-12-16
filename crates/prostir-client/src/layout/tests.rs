@@ -556,7 +556,7 @@ fn the_magnet_takes_the_neighbours_size() {
             m.position += m.rotation * Vec3::new(-w * (1.0 - k) / 2.0 + 0.02, 0.0, 0.0);
             let mut scratch = StickScratch::default();
             let s = if wall {
-                stick_on_wall(&p, &two, (Vec3::ZERO, 0.0), 1, &mut scratch)
+                stick_on_wall(&p, (&two, &|_| None), (Vec3::ZERO, 0.0), 1, &mut scratch)
             } else {
                 stick(&p, (&two, &|_| None), (Vec3::ZERO, 0.0), 1, &mut scratch)
             }
@@ -586,7 +586,7 @@ fn a_group_sticks_as_one_piece() {
     let mut all = Vec::new();
     glued_group(
         &laid,
-        &three,
+        (&three, &|_| None),
         Vec3::ZERO,
         2,
         &mut StickScratch::default(),
@@ -608,7 +608,7 @@ fn a_group_sticks_as_one_piece() {
     let mut group = Vec::new();
     glued_group(
         &p,
-        &three,
+        (&three, &|_| None),
         Vec3::ZERO,
         2,
         &mut StickScratch::default(),
@@ -676,8 +676,14 @@ fn on_a_wall_the_magnet_stays_in_the_plane() {
     let mut p = arrange(Preset::Wall, &two, None, None, None);
     let w = p[&0].width;
     p.get_mut(&1).unwrap().position = p[&0].position + Vec3::new(w + 0.1, 0.02, 0.05);
-    let s = stick_on_wall(&p, &two, (Vec3::ZERO, 0.0), 1, &mut StickScratch::default())
-        .expect("sticks");
+    let s = stick_on_wall(
+        &p,
+        (&two, &|_| None),
+        (Vec3::ZERO, 0.0),
+        1,
+        &mut StickScratch::default(),
+    )
+    .expect("sticks");
     assert!((s.placement.position.z - p[&0].position.z).abs() < 1e-5);
     assert!((s.placement.position.x - (p[&0].position.x + w)).abs() < 1e-4);
     assert!((s.placement.position.y - p[&0].position.y).abs() < 1e-4);

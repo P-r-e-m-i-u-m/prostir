@@ -390,7 +390,7 @@ impl World {
             } else {
                 bounds
             };
-            layout::within(&p, aspect, head, self.floor, &bounds)
+            layout::within(&p, aspect, head, self.floor, &bounds, self.curve_of(*f, s))
                 && !self.worse_for(s, *f, (&at_first, &p), aspect, head, along)
         })
     }
@@ -465,9 +465,16 @@ impl World {
             && !self.is_window(id)
             && self.streams(id)
         {
+            // Not `self.curves`: the magnet's memory changes while it is asked.
+            let curves = Curves {
+                supported: self.curve_supported,
+                screens: &self.screens,
+                bends: &self.bends,
+                menu: self.menu_radius(s),
+            };
             layout::glued_group(
                 &self.placements,
-                &self.sizes,
+                (&self.sizes, &|k| curves.of(k)),
                 self.center.0,
                 id,
                 &mut self.stick,
@@ -595,28 +602,43 @@ impl World {
 
     /// The magnet for `id` with `followers` going along, its neighbour's size as
     /// `size_from` says (see `layout::stick_group`).
-    fn stick_among(
+    pub(super) fn stick_among(
         &mut self,
         s: &Settings,
         id: DisplayKey,
         followers: &[DisplayKey],
         size_from: Option<&[DisplayKey]>,
     ) -> Option<layout::Stick<DisplayKey>> {
-        // Lying down the monitors are a tilted band the presets keep exact; window
-        // panels float on their own.
-        if self.cinema
-            || !s.magnet
-            || s.drag == Drag::All
-            || self.tilt != 0.0
-            || self.is_window(id)
-            || !self.streams(id)
-        {
+        if !s.magnet || s.drag == Drag::All {
             return None;
         }
+        self.stick_anyway(s, id, followers, size_from)
+    }
+
+    /// [`World::stick_among`] whatever the magnet and "Drag" say: a seam the app
+    /// closes again (see `World::reglue`). Lying down the monitors are a tilted band
+    /// the presets keep exact; window panels float on their own.
+    pub(in super::super) fn stick_anyway(
+        &mut self,
+        s: &Settings,
+        id: DisplayKey,
+        followers: &[DisplayKey],
+        size_from: Option<&[DisplayKey]>,
+    ) -> Option<layout::Stick<DisplayKey>> {
+        if self.cinema || self.tilt != 0.0 || self.is_window(id) || !self.streams(id) {
+            return None;
+        }
+        // Not `self.curves`: the magnet's memory changes while it is asked.
+        let curves = Curves {
+            supported: self.curve_supported,
+            screens: &self.screens,
+            bends: &self.bends,
+            menu: self.menu_radius(s),
+        };
         if s.preset == Preset::Wall {
             layout::stick_group_on_wall(
                 &self.placements,
-                &self.sizes,
+                (&self.sizes, &|k| curves.of(k)),
                 self.center,
                 id,
                 followers,
@@ -624,13 +646,6 @@ impl World {
                 &mut self.stick,
             )
         } else {
-            // Not `self.curves`: the magnet's memory changes while it is asked.
-            let curves = Curves {
-                supported: self.curve_supported,
-                screens: &self.screens,
-                bends: &self.bends,
-                menu: self.menu_radius(s),
-            };
             layout::stick_group(
                 &self.placements,
                 (&self.sizes, &|k| curves.of(k)),

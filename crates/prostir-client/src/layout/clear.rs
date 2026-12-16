@@ -162,7 +162,8 @@ pub struct Clear<'a, K> {
     /// The PC's own displays shown, the first one's plane the group's: where each
     /// stands, or would stand in the group when its stream has not come yet.
     pub group: &'a [Face<K>],
-    /// The monitors (window panels, menus and the keyboard are not).
+    /// The monitors (window panels, menus and the keyboard are not), each by its chord
+    /// as drawn (see `space::Face::drawn`): the edges the eye sees.
     pub others: &'a [Face<K>],
     /// Pairs (of the group, a monitor) that may be seen this deep into each other: put
     /// so by hand, or as the least bad place.
@@ -495,6 +496,7 @@ impl<K: Key> Search<'_, K> {
                 &c.bounds
                     .shaped((c.bend_of)(g.0).is_some())
                     .loosened_for(&g.1, aspect, eye),
+                (c.bend_of)(g.0),
             )
         })
     }
@@ -547,7 +549,7 @@ impl<K: Key> Search<'_, K> {
                 let seen = &self.seen[i];
                 let cut = space::cut(
                     &space::Face::shown(p, h, (c.bend_of)(g.0)),
-                    &space::Face::shown(o.1, o.2, (c.bend_of)(o.0)),
+                    &space::Face::drawn(o.1, o.2, (c.bend_of)(o.0)),
                 );
                 // Hung from it: no lean shows more of one than the eye does.
                 let edge = !looks[0].apart_by(&seen[0], APART) && at_edge((&p, h), (&o.1, o.2));

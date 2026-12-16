@@ -81,9 +81,15 @@ fn moving_all_from_the_way_nothing_jumps() {
 fn group_of(sim: &mut Sim, id: DisplayKey) -> Vec<DisplayKey> {
     let mut out = Vec::new();
     let w = &mut sim.world;
+    let bends: Vec<_> = w
+        .sizes
+        .iter()
+        .map(|m| (m.0, w.curve_of(m.0, &sim.s)))
+        .collect();
+    let bend_of = |k| bends.iter().find(|b| b.0 == k).and_then(|b| b.1);
     layout::glued_group(
         &w.placements,
-        &w.sizes,
+        (&w.sizes, &bend_of),
         w.center.0,
         id,
         &mut w.stick,
@@ -370,7 +376,7 @@ fn keeps_within_the_bounds(curve: crate::settings::Curve, curved: bool) {
         let loose = bounds.loosened_for(&was, aspect, head);
         kept += usize::from(now == was);
         assert!(
-            now == was || layout::within(&now, aspect, head, None, &loose),
+            now == was || layout::within(&now, aspect, head, None, &loose, None),
             "step {step}: {p:?} came to {now:?} from {was:?}"
         );
         if f() < 0.3 && sim.world.resize_start(id).is_some() {
@@ -381,7 +387,7 @@ fn keeps_within_the_bounds(curve: crate::settings::Curve, curved: bool) {
             let loose = bounds
                 .loosened_for(&now, aspect, head)
                 .loosened_for(&was, aspect, head);
-            assert!(layout::within(&resized, aspect, head, None, &loose));
+            assert!(layout::within(&resized, aspect, head, None, &loose, None));
             assert_eq!(resized.position, now.position, "where it stood");
             sim.world.resize_end();
         }
@@ -724,7 +730,7 @@ fn a_row_takes_the_pcs_displays_no_lower_than_the_bounds() {
             };
             let p = sim.place(k(n));
             assert!(
-                layout::within(&p, aspect, eye, sim.world.floor, &bounds),
+                layout::within(&p, aspect, eye, sim.world.floor, &bounds, None),
                 "step {step}: {n} at {p:?}"
             );
         }

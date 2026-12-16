@@ -17,6 +17,7 @@
 
 use glam::{Quat, Vec3};
 use prostir_layout::m;
+use prostir_layout::space::{Bend, Face};
 
 use super::Placement;
 use crate::interaction::Feel;
@@ -149,18 +150,28 @@ fn seen_within(p: &Placement, height: f32, eye: Vec3, b: &Bounds, slack: f32) ->
 
 /// Whether `p` (`aspect`: its height over its width) stands within `b` seen from
 /// `eye`, the floor at `floor` (where known); to a tenth of a millimetre or degree.
-pub fn within(p: &Placement, aspect: f32, eye: Vec3, floor: Option<f32>, b: &Bounds) -> bool {
+/// Curved as `bend` says, by its face as drawn: how wide and near it is seen by its
+/// chord, whose ends come in and towards the eye (see `space::Face::shown`).
+pub fn within(
+    p: &Placement,
+    aspect: f32,
+    eye: Vec3,
+    floor: Option<f32>,
+    b: &Bounds,
+    bend: Option<Bend>,
+) -> bool {
     let height = p.width * aspect;
     let to = p.position - eye;
+    let drawn = Face::shown(*p, height, bend).at;
     let low = match floor {
-        Some(y) => lowest(p, height) >= y + b.floor_gap_m - 1e-4,
+        Some(y) => lowest(&drawn, height) >= y + b.floor_gap_m - 1e-4,
         None => elevation(to) >= -b.below - 1e-3,
     };
     p.width >= b.width_min_m - 1e-4
         && p.width <= widest(b, aspect) + 1e-4
         && to.length() <= b.far_m + 1e-4
-        && nearest(p, height, eye) >= b.near_m - 1e-4
-        && seen_within(p, height, eye, b, 1e-3)
+        && nearest(&drawn, height, eye) >= b.near_m - 1e-4
+        && seen_within(&drawn, height, eye, b, 1e-3)
         && low
 }
 
@@ -272,7 +283,7 @@ pub fn limit(
                 _ => eye + to.normalize() * b.far_m,
             };
         }
-        if within(&p, aspect, eye, floor, b) {
+        if within(&p, aspect, eye, floor, b, None) {
             break;
         }
     }
@@ -322,11 +333,11 @@ mod tests {
         let b = Bounds::default();
         let curved = b.shaped(true);
         let wide = at(Vec3::new(0.0, 1.6, -1.0), 2.6);
-        assert!(within(&wide, 0.25, EYE, None, &curved));
-        assert!(!within(&wide, 0.25, EYE, None, &b));
+        assert!(within(&wide, 0.25, EYE, None, &curved, None));
+        assert!(!within(&wide, 0.25, EYE, None, &b, None));
         let portrait = 16.0 / 9.0;
         let tall = at(Vec3::new(0.0, 1.6, -0.6), 1.0);
-        assert!(!within(&tall, portrait, EYE, None, &curved));
+        assert!(!within(&tall, portrait, EYE, None, &curved, None));
         let p = limit(tall, portrait, EYE, None, &curved, Keep::Place);
         let (_, up) = seen_angles(&p, p.width * portrait, EYE);
         assert!(
@@ -342,7 +353,7 @@ mod tests {
     fn within_stays() {
         let b = Bounds::default();
         let p = at(Vec3::new(0.3, 1.5, -1.4), 1.2);
-        assert!(within(&p, 0.5625, EYE, None, &b));
+        assert!(within(&p, 0.5625, EYE, None, &b, None));
         assert_eq!(limit(p, 0.5625, EYE, None, &b, Keep::Size), p);
         assert_eq!(limit(p, 0.5625, EYE, None, &b, Keep::Place), p);
     }
@@ -390,7 +401,7 @@ mod tests {
         assert_eq!(curved.shaped(true), curved, "asked again, the same");
         let resized = limit(wide, 0.3, EYE, None, &b, Keep::Place);
         assert_eq!(resized.position, wide.position);
-        assert!(resized.width < 4.0 && within(&resized, 0.3, EYE, None, &b));
+        assert!(resized.width < 4.0 && within(&resized, 0.3, EYE, None, &b, None));
         let p = limit(
             at(Vec3::new(0.0, 1.6, -5.0), 20.0),
             0.3,
@@ -418,7 +429,7 @@ mod tests {
         let b = Bounds::default();
         let under = at(Vec3::new(0.0, 0.2, -0.3), 0.6);
         let p = limit(under, 0.5625, EYE, None, &b, Keep::Size);
-        assert!(within(&p, 0.5625, EYE, None, &b), "{p:?}");
+        assert!(within(&p, 0.5625, EYE, None, &b, None), "{p:?}");
         let n = p.rotation * Vec3::Z;
         assert!(
             n.dot((EYE - p.position).normalize()) > 0.99,
@@ -445,7 +456,7 @@ mod tests {
         let b = Bounds::default();
         let big = at(Vec3::new(0.0, 1.6, -1.2), 7.0);
         let loose = b.loosened_for(&big, 0.3, EYE);
-        assert!(!within(&big, 0.3, EYE, None, &b));
+        assert!(!within(&big, 0.3, EYE, None, &b, None));
         assert_eq!(limit(big, 0.3, EYE, None, &loose, Keep::Size), big);
         let nearer = at(Vec3::new(0.0, 1.6, -0.9), 7.0);
         let p = limit(nearer, 0.3, EYE, None, &loose, Keep::Size);
@@ -477,7 +488,7 @@ mod tests {
             for keep in [Keep::Size, Keep::Place] {
                 let out = limit(p, aspect, EYE, floor, &b, keep);
                 assert!(
-                    within(&out, aspect, EYE, floor, &b),
+                    within(&out, aspect, EYE, floor, &b, None),
                     "{p:?} {aspect} {floor:?} {keep:?}: {out:?}"
                 );
             }

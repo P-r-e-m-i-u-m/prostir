@@ -4,13 +4,13 @@
 //!
 //! These are methods of [`World`], whose fields are in the `world` module.
 
-use super::super::{STEP_WORK, World};
+use super::super::{Curves, STEP_WORK, World};
 use crate::ids::DisplayKey;
 use crate::layout;
 use crate::layout::{Begin, Placement, Role, Rule};
 use crate::settings::{Drag, Settings};
 use glam::Vec3;
-use prostir_layout::space::MOST_ARC;
+use prostir_layout::space::{MOST_ARC, SNAPS_FLAT};
 
 /// The handles of a set of monitors that moves as one (see [`World::handle_set`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,11 +46,17 @@ pub(in super::super) struct Bent {
     id: DisplayKey,
     was: Option<f32>,
     now: f32,
+    /// Its own angle before the frame's try: put back where the try does not fit.
+    before: Option<f32>,
 }
 
-/// Less than this is bent flat: the hand need not find zero, and the hands tell it
-/// apart (a short buzz of the controller, in the hands' code).
-pub const SNAPS_FLAT: f32 = 4.0 * std::f32::consts::PI / 180.0;
+/// A bend begun (see [`World::bend_start`]): the anchor's curvature now and the most
+/// it can take (1 / metres).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BendStart {
+    pub k: f32,
+    pub most: f32,
+}
 
 /// How far round a monitor `width` wide (along its arc) goes at curvature `k`: on a
 /// cylinder of radius 1 / `k`, but never past [`MOST_ARC`]; less than [`SNAPS_FLAT`]
@@ -89,9 +95,16 @@ impl World {
             );
             id
         } else if s.drag == Drag::Row && s.magnet {
+            // Not `self.curves`: the magnet's memory changes while it is asked.
+            let curves = Curves {
+                supported: self.curve_supported,
+                screens: &self.screens,
+                bends: &self.bends,
+                menu: self.menu_radius(s),
+            };
             layout::glued_group(
                 &self.placements,
-                &self.sizes,
+                (&self.sizes, &|k| curves.of(k)),
                 self.center.0,
                 id,
                 &mut self.stick,
@@ -121,8 +134,9 @@ impl World {
         let group = std::mem::take(&mut self.handle_group);
         let height = |k: DisplayKey| self.height_of(k);
         let outline = if let [one] = group[..] {
-            let p = self.placements.get(&one)?;
-            layout::outline(p, height(one), self.curve_of(one, s), eye)
+            self.placements
+                .get(&one)
+                .map(|p| layout::outline(p, height(one), self.curve_of(one, s), eye))
         } else {
             let points = group.iter().filter_map(|&k| {
                 let p = self.placements.get(&k)?;
@@ -136,9 +150,11 @@ impl World {
                 // Under the middle of the box: round the eye, the same way.
                 anchor = nearest(&self.placements, &group, eye, o.bar - eye).unwrap_or(anchor);
             }
-            outline?
+            outline
         };
+        // Back on every way out, so the next frame allocates nothing.
         self.handle_group = group;
+        let outline = outline?;
         Some(HandleSet {
             anchor,
             outline,
@@ -148,9 +164,12 @@ impl World {
 
     /// A hand takes the bending handle of the set of display `id` (see
     /// [`World::handle_set`]): its curvature now (1 / metres, 0 flat), that of the
-    /// anchor, which the hand changes from there. None where it cannot be bent: a
-    /// window panel, a runtime without curved layers, a resize or another bend on.
-    pub fn bend_start(&mut self, id: DisplayKey, s: &Settings) -> Option<f32> {
+    /// anchor, which the hand changes from there, and the most it can take (where the
+    /// anchor goes round [`MOST_ARC`]; the hand's way ends there, with no stretch
+    /// where nothing changes). None where it cannot be bent: a window panel, a runtime
+    /// without curved layers, a resize or another bend on. Nothing is kept as its own
+    /// until the angle changes.
+    pub fn bend_start(&mut self, id: DisplayKey, s: &Settings) -> Option<BendStart> {
         if !self.curve_supported || self.resizing.is_some() || self.bending.is_some() {
             return None;
         }
@@ -166,22 +185,32 @@ impl World {
             };
             let now = self.curve_of(k, s).map_or(0.0, |b| b.angle(p.width));
             let was = self.bends.get(&k).copied();
-            bent.push(Bent { id: k, was, now });
+            bent.push(Bent {
+                id: k,
+                was,
+                now,
+                before: was,
+            });
         }
-        // Each takes the angle it is drawn at as its own for now, so a frame of the bend
-        // changes the map in place.
-        for b in &bent {
-            self.bends.insert(b.id, b.now);
-        }
+        // Nearest the anchor first, round the eye: the order seams are closed in (see
+        // `World::reglue`).
+        let eye = self.center.0;
+        let from_anchor = |b: &Bent| {
+            let to = |k| self.placements.get(&k).map(|p| p.position - eye);
+            to(b.id)
+                .zip(to(anchor))
+                .map_or(0.0, |(p, a)| p.angle_between(a))
+        };
+        bent.sort_unstable_by(|a, b| from_anchor(a).total_cmp(&from_anchor(b)));
         self.bent = bent;
-        let k = self
+        let width = self
             .placements
             .get(&anchor)
-            .filter(|p| p.width > 0.0)
-            .map_or(0.0, |p| {
-                self.curve_of(anchor, s)
-                    .map_or(0.0, |b| b.angle(p.width) / p.width)
-            });
+            .map_or(0.0, |p| p.width)
+            .max(1e-3);
+        let k = self
+            .curve_of(anchor, s)
+            .map_or(0.0, |b| b.angle(width) / width);
         self.apart.end();
         self.bending = Some(Bending {
             anchor,
@@ -191,7 +220,10 @@ impl World {
             changed: false,
         });
         self.look_round(s, None);
-        Some(k)
+        Some(BendStart {
+            k,
+            most: MOST_ARC / width,
+        })
     }
 
     /// The set being bent is asked to stand at curvature `k` (1 / metres, 0 flat): each
@@ -245,20 +277,26 @@ impl World {
     /// not, nothing changes).
     fn bend_to(&mut self, s: &Settings, k: f32) -> bool {
         let mut bent = std::mem::take(&mut self.bent);
-        for b in &bent {
+        for b in &mut bent {
             if let Some(p) = self.placements.get(&b.id) {
-                self.bends.insert(b.id, angle_at(p.width, k));
+                b.before = self.bends.insert(b.id, angle_at(p.width, k));
             }
         }
         self.look_round(s, None);
         self.apart.allow(STEP_WORK);
         let anchor = self.bending.map(|b| b.anchor);
         let fits = self.bend_step(anchor, &bent);
+        if fits && (s.drag == Drag::All || s.magnet && s.drag == Drag::Row) {
+            self.reglue(s, anchor, &bent);
+        }
         for b in &mut bent {
             if fits {
                 b.now = self.bends.get(&b.id).copied().unwrap_or(b.now);
+            } else if let Some(angle) = b.before {
+                self.bends.insert(b.id, angle);
             } else {
-                self.bends.insert(b.id, b.now);
+                // Followed the menu until now: it still does.
+                self.bends.remove(&b.id);
             }
         }
         self.bent = bent;
@@ -301,9 +339,12 @@ impl World {
                     Role::Free
                 }
             },
-            |home, p, aspect, curved| {
-                let bounds = self.bounds.shaped(curved).loosened_for(home, aspect, eye);
-                layout::within(p, aspect, eye, self.floor, &bounds)
+            |home, p, aspect, bend| {
+                let bounds = self
+                    .bounds
+                    .shaped(bend.is_some())
+                    .loosened_for(home, aspect, eye);
+                layout::within(p, aspect, eye, self.floor, &bounds, bend)
             },
             Begin::Home,
         );
@@ -316,6 +357,21 @@ impl World {
         }
         self.apart = apart;
         fits
+    }
+
+    /// A row bent with the magnet on, or all together, stays glued: each of it but the
+    /// anchor, nearest it first, sticks again to the neighbour it opened from as it
+    /// made room (as the eye sees them, edge to edge, its size kept), where that cuts
+    /// into nothing.
+    fn reglue(&mut self, s: &Settings, anchor: Option<DisplayKey>, bent: &[Bent]) {
+        for b in bent {
+            if Some(b.id) == anchor || self.held_by_other(b.id, None).is_some() {
+                continue;
+            }
+            if let Some(stuck) = self.stick_anyway(s, b.id, &[], None) {
+                self.placements.insert(b.id, stuck.placement);
+            }
+        }
     }
 
     /// The hand let go of the bending handle: the set keeps its own angles (one bent

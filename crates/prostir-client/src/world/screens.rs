@@ -14,7 +14,7 @@ use crate::{clarity, layout};
 use glam::Vec2;
 use glam::Vec3;
 use log::info;
-use prostir_layout::space::Bend;
+use prostir_layout::space::{Bend, Face};
 use prostir_proto::state::ReqId;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -154,7 +154,7 @@ impl World {
         if !group.iter().any(|g| self.placements.contains_key(&g.0)) {
             return;
         }
-        let others = self.pc_obstacles();
+        let others = self.pc_obstacles(s);
         let curves = self.curves(s);
         let clear = layout::Clear {
             group: &group,
@@ -196,14 +196,17 @@ impl World {
 
     /// What the PC's own displays are put clear of: every monitor placed whose height
     /// is known, those of the main PC that will stream soon too (placed, not failed:
-    /// after a switch). Not window panels, the menu nor the keyboard.
-    fn pc_obstacles(&self) -> Vec<(DisplayKey, Placement, f32)> {
+    /// after a switch). Not window panels, the menu nor the keyboard. Each by its
+    /// chord as drawn, the edges the eye sees (see `space::Face::drawn`).
+    fn pc_obstacles(&self, s: &Settings) -> Vec<(DisplayKey, Placement, f32)> {
+        let curves = self.curves(s);
         let mut out: Vec<(DisplayKey, Placement, f32)> = self
             .lineup
             .iter()
             .filter_map(|m| {
                 let p = *self.placements.get(&m.0)?;
-                Some((m.0, p, p.width * m.2 as f32 / m.1.max(1) as f32))
+                let h = p.width * m.2 as f32 / m.1.max(1) as f32;
+                Some((m.0, Face::shown(p, h, curves.of(m.0)).at, h))
             })
             .collect();
         let main = self.pc();
@@ -230,7 +233,7 @@ impl World {
     /// the arrangement is made anew.
     pub(super) fn pc_depths_now(&self, s: &Settings) -> Vec<layout::Allowed<DisplayKey>> {
         let group = self.group_places(s);
-        let others = self.pc_obstacles();
+        let others = self.pc_obstacles(s);
         let curves = self.curves(s);
         layout::seen_depths(&layout::Clear {
             group: &group,
@@ -308,9 +311,9 @@ impl World {
             self.sized,
         ));
         self.placements.extend(laid);
-        // The preset lays the pictures out as if flat: a curved one's edges come
-        // towards the eye, and may go into a neighbour nearer than it; put apart as
-        // drawn once nothing is held.
+        // The preset lays out the menu's curve by the chords as drawn; one bent by
+        // hand on its own angle may still go into a neighbour: put apart as drawn
+        // once nothing is held.
         self.recurve |= self.any_curved(s);
         self.drop_waiting_places();
         self.pc_clear_due = true;

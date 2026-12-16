@@ -159,9 +159,12 @@ impl World {
                         Role::Free
                     }
                 },
-                |home, p, aspect, curved| {
-                    let bounds = self.bounds.shaped(curved).loosened_for(home, aspect, eye);
-                    layout::within(p, aspect, eye, self.floor, &bounds)
+                |home, p, aspect, bend| {
+                    let bounds = self
+                        .bounds
+                        .shaped(bend.is_some())
+                        .loosened_for(home, aspect, eye);
+                    layout::within(p, aspect, eye, self.floor, &bounds, bend)
                 },
                 begin,
             )

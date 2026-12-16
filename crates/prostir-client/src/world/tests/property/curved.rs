@@ -119,14 +119,32 @@ const STEP_SETS: [&[Step]; 13] = [
     &[Step::Bend, Step::Curve, Step::LineUp, Step::CarryAll],
 ];
 
-/// Each step set on `cases` desks of [`SIZES`] and of [`WIDE`], on `curve`.
+/// Each step set on `cases` desks of [`SIZES`] and of [`WIDE`], on `curve`. On a flat
+/// menu only those that bend by hand, the menu kept flat: the monitors bent so are the
+/// curved ones (the usual way to have any).
 fn tally_of(curve: Curve, cases: usize) -> Tally {
     let mut tally = Tally::default();
     for steps in STEP_SETS {
+        if curve == Curve::Flat && !steps.contains(&Step::Bend) {
+            continue;
+        }
+        // The menu's curve changed is the other tallies' (the menu starts curved there).
+        let by_hand: Vec<Step> = steps
+            .iter()
+            .copied()
+            .filter(|s| *s != Step::Curve)
+            .collect();
+        let steps = if curve == Curve::Flat {
+            &by_hand[..]
+        } else {
+            steps
+        };
         curved_desks(curve, None, &SIZES, steps, cases, &mut tally);
         curved_desks(curve, None, &WIDE, steps, cases, &mut tally);
     }
-    special_desks(curve, &mut tally);
+    if curve != Curve::Flat {
+        special_desks(curve, &mut tally);
+    }
     tally
 }
 
@@ -250,7 +268,8 @@ fn special_desks(curve: Curve, tally: &mut Tally) {
 }
 
 /// No curved display cuts into another by more than a millimetre, on random desks and
-/// desks that stand just so, on "Gentle" and "Strong": 20 of each step set and sizes,
+/// desks that stand just so, on "Gentle" and "Strong", and bent by hand on a flat
+/// menu: 20 of each step set and sizes,
 /// `PROSTIR_CURVED_CASES` where set (more: `PROSTIR_CURVED_CASES=100 cargo test
 /// --release -p prostir-client curved_desks -- --nocapture`).
 #[test]
@@ -260,7 +279,7 @@ fn curved_desks_cut_into_nothing() {
         .and_then(|c| c.parse().ok())
         .unwrap_or(20);
     let mut wrong = Vec::new();
-    for curve in [Curve::Gentle, Curve::Strong] {
+    for curve in [Curve::Gentle, Curve::Strong, Curve::Flat] {
         let tally = tally_of(curve, cases);
         let line = tally.line(&format!("{curve:?}"));
         println!("{line}");
@@ -323,7 +342,7 @@ fn all_together_grows_no_bow_into_another() {
     assert_eq!((cut, on_way), (Vec::new(), Vec::<String>::new()), "{done}");
     let width = desk.sim.place(k(1)).width;
     assert!(
-        width > front.width * 1.1 && width < front.width * 2.4,
+        width > front.width * 1.2 && width < front.width * 2.4,
         "{width}"
     );
 }

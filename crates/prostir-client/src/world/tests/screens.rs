@@ -1418,8 +1418,12 @@ fn pcs_hidden(
             let share = monitors
                 .iter()
                 .map(|&(m, mpx)| {
+                    // By its chord as drawn: the edges the eye sees.
                     let q = sim.place(k(m));
-                    property::hidden_by(eye, (&p, height(&p, px)), (&q, height(&q, mpx)))
+                    let qh = height(&q, mpx);
+                    let bend = sim.world.curve_of(k(m), &sim.s);
+                    let q = Face::shown(q, qh, bend).at;
+                    property::hidden_by(eye, (&p, height(&p, px)), (&q, qh))
                 })
                 .fold(0.0, f32::max);
             (n, share)

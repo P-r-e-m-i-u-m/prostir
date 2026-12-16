@@ -580,7 +580,7 @@ impl<K: Key> Apart<K> {
         &mut self,
         rule: Rule,
         role: impl Fn(K, &Placement) -> Role,
-        fits: impl Fn(&Placement, &Placement, f32, bool) -> bool,
+        fits: impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
         begin: Begin,
     ) -> bool {
         let known = self.contacts.len();
@@ -605,7 +605,7 @@ impl<K: Key> Apart<K> {
         &mut self,
         rule: Rule,
         role: &impl Fn(K, &Placement) -> Role,
-        fits: &impl Fn(&Placement, &Placement, f32, bool) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
         begin: Begin,
     ) -> bool {
         let (eye, mut pieces) = (self.frame.eye, true);
@@ -708,7 +708,7 @@ impl<K: Key> Apart<K> {
         &mut self,
         pieces: bool,
         rule: Rule,
-        fits: &impl Fn(&Placement, &Placement, f32, bool) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
     ) {
         let n = self.parts.len();
         let free = |a: &Part<K>| !a.goes && !a.held;
@@ -734,7 +734,7 @@ impl<K: Key> Apart<K> {
         of: impl Fn(&[Part<K>], usize) -> bool,
         rule: Rule,
         ways: &[Ways],
-        fits: &impl Fn(&Placement, &Placement, f32, bool) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
     ) -> bool {
         let (eye, n) = (self.frame.eye, self.parts.len());
         let members = (0..n).filter(|&j| of(&self.parts, j)).count();
@@ -759,7 +759,7 @@ impl<K: Key> Apart<K> {
                 }
                 let fine = (0..n).filter(|&j| of(&self.parts, j)).all(|j| {
                     let a = &self.parts[j];
-                    fits(&a.home, &a.at, a.px.aspect(), a.curve.is_some())
+                    fits(&a.home, &a.at, a.px.aspect(), a.curve)
                         && (0..n).all(|o| o == j || !self.trouble(j, o, rule, false))
                 });
                 if fine {
@@ -1016,7 +1016,7 @@ impl<K: Key> Apart<K> {
         way: Way,
         pieces: bool,
         rule: Rule,
-        fits: &impl Fn(&Placement, &Placement, f32, bool) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
     ) -> bool {
         let (axis, sign) = match way {
             Way::Across(side) => (0, side),
@@ -1086,7 +1086,7 @@ impl<K: Key> Apart<K> {
                 a.depth = depth;
             }
             a.check = true;
-            if !fits(&a.home, &a.at, a.px.aspect(), a.curve.is_some()) {
+            if !fits(&a.home, &a.at, a.px.aspect(), a.curve) {
                 return false;
             }
         }

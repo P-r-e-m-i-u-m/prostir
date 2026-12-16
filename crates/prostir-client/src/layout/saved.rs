@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use glam::{Quat, Vec3};
-use prostir_layout::space::MOST_ARC;
+use prostir_layout::space::{MOST_ARC, SNAPS_FLAT};
 
 use super::{Key, Placement};
 use crate::ids::{DisplayKey, PcId};
@@ -612,9 +612,16 @@ pub(crate) fn parse_angle(text: &str) -> Option<f32> {
 }
 
 /// `angle` (radians) as a monitor may be bent round: no more than
-/// `space::MOST_ARC`; none for less than nothing or not a number.
+/// `space::MOST_ARC`, flat under `space::SNAPS_FLAT`; none for less than nothing or
+/// not a number.
 pub(crate) fn own_angle(angle: f32) -> Option<f32> {
-    (angle >= 0.0).then(|| angle.min(MOST_ARC))
+    (angle >= 0.0).then(|| {
+        if angle < SNAPS_FLAT {
+            0.0
+        } else {
+            angle.min(MOST_ARC)
+        }
+    })
 }
 
 /// `angle` (radians) in degrees as the files say it: to a hundredth of a degree, so

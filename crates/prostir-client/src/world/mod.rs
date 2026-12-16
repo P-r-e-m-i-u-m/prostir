@@ -29,7 +29,8 @@ mod screens;
 #[cfg(test)]
 mod tests;
 
-pub use grabs::{HandleSet, SNAPS_FLAT};
+pub use grabs::{BendStart, HandleSet};
+pub use prostir_layout::space::SNAPS_FLAT;
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};

@@ -10,7 +10,7 @@ use prostir_layout::space::{Bend, MOST_ARC};
 /// a few frames, and let go.
 fn bend(sim: &mut Sim, n: u32, drag: Drag, k: f32) {
     sim.s.drag = drag;
-    let k0 = sim.world.bend_start(super::k(n), &sim.s).expect("bent");
+    let k0 = sim.world.bend_start(super::k(n), &sim.s).expect("bent").k;
     for i in 1..=8 {
         sim.world.bend(&sim.s, k0 + (k - k0) * i as f32 / 8.0);
         sim.after(11);
@@ -108,8 +108,13 @@ fn flat_again_and_as_far_as_it_goes() {
     let gentle = angle(&sim, 2);
     assert!(gentle > 0.1);
     sim.s.drag = Drag::One;
-    let k0 = sim.world.bend_start(k(2), &sim.s).expect("bent");
-    assert!((k0 * sim.place(k(2)).width - gentle).abs() < 1e-5, "{k0}");
+    let start = sim.world.bend_start(k(2), &sim.s).expect("bent");
+    let w2 = sim.place(k(2)).width;
+    assert!((start.k * w2 - gentle).abs() < 1e-5, "{start:?}");
+    assert!((start.most * w2 - MOST_ARC).abs() < 1e-5, "{start:?}");
+    assert!(!sim.world.has_own_bends(), "held, nothing changed yet");
+    sim.world.bend(&sim.s, start.k);
+    assert!(!sim.world.has_own_bends(), "nor asked where it is");
     sim.world.bend_end();
     assert!(!sim.world.has_own_bends(), "nothing changed");
     let width = sim.place(k(2)).width;
@@ -303,5 +308,114 @@ fn a_profile_keeps_own_bends() {
     assert!(sim.world.has_own_bends());
     for n in [11, 12, 13].into_iter().filter(|&n| n != new) {
         assert_eq!(sim.world.curve_of(k(n), &sim.s), None, "{n}");
+    }
+}
+
+/// The monitors glued to `n` as the magnet and "Row" see them (each by the edges the
+/// eye sees), `n` first.
+fn glued(sim: &mut Sim, n: u32) -> Vec<DisplayKey> {
+    let bends: Vec<_> = sim
+        .world
+        .sizes
+        .iter()
+        .map(|m| (m.0, sim.world.curve_of(m.0, &sim.s)))
+        .collect();
+    let bend_of = |id| bends.iter().find(|b| b.0 == id).and_then(|b| b.1);
+    let mut out = Vec::new();
+    let w = &mut sim.world;
+    layout::glued_group(
+        &w.placements,
+        (&w.sizes, &bend_of),
+        w.center.0,
+        k(n),
+        &mut w.stick,
+        &mut out,
+    );
+    out
+}
+
+/// The desk curved as `how` says: the menu's curve and laid out anew ("Gentle",
+/// "Strong"), or every monitor bent by hand round 0.5 radians on a flat menu or a
+/// "Gentle" one.
+fn curved_desk(how: (Curve, bool)) -> Sim {
+    let mut sim = Sim::at_desk();
+    sim.s.magnet = true;
+    sim.s.curve = how.0;
+    sim.world.curve_chosen(&sim.s);
+    sim.world.preset_chosen(&sim.s, sim.now);
+    sim.settled();
+    if how.1 {
+        let w = sim.place(k(2)).width;
+        bend(&mut sim, 2, Drag::All, 0.5 / w);
+    }
+    sim
+}
+
+const CURVED: [(Curve, bool); 4] = [
+    (Curve::Gentle, false),
+    (Curve::Strong, false),
+    (Curve::Flat, true),
+    (Curve::Gentle, true),
+];
+
+/// Curved monitors, by the menu or by hand: laid out, they meet edge to edge as the
+/// eye sees them; one carried 3 cm away from its neighbour and let go sticks to it
+/// again, glued, cutting into nothing.
+#[test]
+fn the_magnet_joins_curved_monitors() {
+    for how in CURVED {
+        let mut sim = curved_desk(how);
+        assert!(cutting(&sim).is_empty(), "{how:?}");
+        if !how.1 {
+            assert_eq!(glued(&mut sim, 2).len(), 3, "{how:?}: laid out glued");
+        }
+        // The one furthest from the middle one, away from it.
+        let (two, mut far) = (sim.place(k(2)), 1);
+        if sim.place(k(3)).position.distance(two.position)
+            > sim.place(k(1)).position.distance(two.position)
+        {
+            far = 3;
+        }
+        let p = sim.place(k(far));
+        let near = [1, 2, 3]
+            .into_iter()
+            .filter(|&n| n != far)
+            .min_by(|a, b| {
+                let d = |n: u32| sim.place(k(n)).position.distance(p.position);
+                d(*a).total_cmp(&d(*b))
+            })
+            .expect("two others");
+        let away = (p.position - sim.place(k(near)).position).normalize();
+        let position = p.position + away * 0.03;
+        let moved = Placement {
+            position,
+            rotation: layout::facing(position, sim.head.0),
+            ..p
+        };
+        sim.s.drag = Drag::One;
+        let thing = Thing::Display(k(far));
+        sim.world.hold_any(thing, &sim.s).expect("taken");
+        sim.world.drag(&sim.s, thing, moved, sim.head.0);
+        let stuck = sim.world.let_go_of(thing, &sim.s, sim.now);
+        sim.settled();
+        assert!(stuck, "{how:?}: sticks");
+        assert!(glued(&mut sim, far).contains(&k(near)), "{how:?}: glued");
+        assert!(cutting(&sim).is_empty(), "{how:?}: {:?}", cutting(&sim));
+    }
+}
+
+/// A row glued together (the magnet on) and bent with "Row" stays a row: every seam
+/// still glued as the eye sees it, nothing cut.
+#[test]
+fn a_row_stays_glued_after_a_bend() {
+    for curve in [Curve::Flat, Curve::Gentle] {
+        let mut sim = curved_desk((curve, false));
+        assert_eq!(glued(&mut sim, 2).len(), 3, "{curve:?}");
+        let w = sim.place(k(2)).width;
+        for to in [0.6, 1.2, 0.2] {
+            bend(&mut sim, 2, Drag::Row, to / w);
+            assert_eq!(glued(&mut sim, 2).len(), 3, "{curve:?} {to}");
+            assert!(cutting(&sim).is_empty(), "{curve:?} {to}");
+        }
     }
 }

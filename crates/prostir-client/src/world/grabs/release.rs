@@ -4,7 +4,7 @@
 //!
 //! These are methods of [`World`], whose fields are in the `world` module.
 
-use super::super::{Owed, STEP_WORK, World, moved_along};
+use super::super::{Curves, Owed, STEP_WORK, World, moved_along};
 use super::hold::carry_along;
 use crate::ids::{DisplayKey, Thing};
 use crate::layout;
@@ -49,6 +49,70 @@ impl World {
         }
         self.save_layout();
         stuck
+    }
+
+    /// The menu's curve changed from `was` (the radius it was drawn on, none flat), or
+    /// monitors were bent other than by a hand: each row that stood glued as the eye
+    /// saw it then is glued again as its monitors are drawn now, the anchor where it
+    /// stands, the others round it, nearest first (a curved monitor's edges come in and
+    /// towards the eye, and its seams would open or go into each other). One with no
+    /// room so stays for [`World::apart_as_curved`].
+    pub(in super::super) fn reglue_rows(&mut self, s: &Settings, was: Option<f32>) {
+        if self.cinema || self.tilt != 0.0 {
+            return;
+        }
+        let ids: Vec<DisplayKey> = self
+            .sizes
+            .iter()
+            .map(|m| m.0)
+            .filter(|k| !self.is_window(*k) && self.streams(*k) && self.placements.contains_key(k))
+            .collect();
+        let mut groups: Vec<Vec<DisplayKey>> = Vec::new();
+        for &id in &ids {
+            if groups.iter().any(|g| g.contains(&id)) {
+                continue;
+            }
+            let curves = Curves {
+                supported: self.curve_supported,
+                screens: &self.screens,
+                bends: &self.bends,
+                menu: was,
+            };
+            let mut group = Vec::new();
+            layout::glued_group(
+                &self.placements,
+                (&self.sizes, &|k| curves.of(k)),
+                self.center.0,
+                id,
+                &mut self.stick,
+                &mut group,
+            );
+            group.retain(|k| ids.contains(k));
+            if group.len() > 1 {
+                groups.push(group);
+            }
+        }
+        let eye = self.center.0;
+        for mut group in groups {
+            let Some(anchor) = self.anchor_of(&group) else {
+                continue;
+            };
+            let from_anchor = |k: &DisplayKey| {
+                let to = |k: &DisplayKey| self.placements.get(k).map(|p| p.position - eye);
+                to(k)
+                    .zip(to(&anchor))
+                    .map_or(0.0, |(p, a)| p.angle_between(a))
+            };
+            group.sort_by(|a, b| from_anchor(a).total_cmp(&from_anchor(b)));
+            for k in group {
+                if k == anchor {
+                    continue;
+                }
+                if let Some(stuck) = self.stick_anyway(s, k, &[], None) {
+                    self.placements.insert(k, stuck.placement);
+                }
+            }
+        }
     }
 
     /// The curve was turned on or off, the cylinder it is drawn on changed, or monitors
@@ -291,9 +355,12 @@ impl World {
                     Role::Goes(*home)
                 }
             },
-            |home, p, aspect, curved| {
-                let bounds = self.bounds.shaped(curved).loosened_for(home, aspect, eye);
-                layout::within(p, aspect, eye, self.floor, &bounds)
+            |home, p, aspect, bend| {
+                let bounds = self
+                    .bounds
+                    .shaped(bend.is_some())
+                    .loosened_for(home, aspect, eye);
+                layout::within(p, aspect, eye, self.floor, &bounds, bend)
             },
             Begin::Home,
         );

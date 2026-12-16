@@ -25,7 +25,7 @@ use glam::{Quat, Vec3};
 
 use crate::m;
 use crate::size::{Size, Sizes};
-use crate::space::{Bend, PixelSize, Placement, facing, in_view};
+use crate::space::{Bend, Face, PixelSize, Placement, facing, in_view};
 
 /// Distance from the eye to the monitors' edges by default.
 pub const RADIUS: f32 = 1.1;
@@ -595,6 +595,19 @@ pub fn arrange<K: Copy + Ord>(
 ) -> BTreeMap<K, Placement> {
     let (sorted, rows, radius) = glued_rows(preset, monitors, primary, limits);
     let height_of = |id: K| sorted.iter().find(|m| m.0 == id).map_or(0.0, |m| m.2);
+    // Curved, each is laid out by its chord as drawn (see `space::Face::shown`), so
+    // neighbours meet edge to edge as the eye sees them; then its picture is put back
+    // round that chord, as wide as it is along its arc.
+    let bend = curve.map(|factor| Bend::Radius(factor * radius));
+    let chord = |width: f32| {
+        let at = Placement {
+            position: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            width,
+        };
+        Face::shown(at, 0.0, bend).at.width
+    };
+    let chords: Vec<Item<K>> = sorted.iter().map(|&(k, w, h)| (k, chord(w), h)).collect();
 
     let mut out = BTreeMap::new();
     match preset {
@@ -605,7 +618,7 @@ pub fn arrange<K: Copy + Ord>(
                        out: &mut BTreeMap<K, Placement>| {
                 arc_row(items, row_y, radius, limits.gap, out);
             };
-            stack_rows(&sorted, &rows, primary, y, lay, &mut out);
+            stack_rows(&chords, &rows, primary, y, lay, &mut out);
         }
         Preset::Wall => {
             let lay = |items: &[Item<K>],
@@ -613,7 +626,17 @@ pub fn arrange<K: Copy + Ord>(
                        out: &mut BTreeMap<K, Placement>| {
                 wall_row(items, row_y, radius, out);
             };
-            stack_rows(&sorted, &rows, primary, -EYE_DROP, lay, &mut out);
+            stack_rows(&chords, &rows, primary, -EYE_DROP, lay, &mut out);
+        }
+    }
+    for &(k, width, _) in &sorted {
+        if let Some(p) = out.get_mut(&k) {
+            // As wide as it was laid out (its chord), as wide as it is: to the bit.
+            let laid = *p;
+            *p = Face::picture_of(laid, bend);
+            if laid.width == chord(width) {
+                p.width = width;
+            }
         }
     }
 
