@@ -21,7 +21,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 toml = "1"
 # The font parser egui uses, to check a theme's font before egui gets it.
-skrifa = "0.44"
+skrifa = "0.50"
 log.workspace = true
 env_logger.workspace = true
 
