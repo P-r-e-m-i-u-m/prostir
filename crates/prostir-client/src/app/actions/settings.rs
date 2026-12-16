@@ -73,6 +73,11 @@ impl Model {
                 self.settings.left_handed = on;
                 self.saves.mark(persist::File::Settings);
             }
+            Action::MouseHand(hand) => {
+                // Nothing else follows here: the hands read it from the settings.
+                self.settings.mouse_hand = hand;
+                self.saves.mark(persist::File::Settings);
+            }
             Action::OpenMenu => self.open_panel(),
             // The shell lets tracked hands point and click as the settings say.
             Action::Hands(mode) => {

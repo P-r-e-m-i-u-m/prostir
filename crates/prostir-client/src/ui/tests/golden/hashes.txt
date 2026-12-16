@@ -4,23 +4,24 @@ page/uk/Quick pixels=7ee0c7c5d24ee83c items=f4d439ae94c592db
 page/uk/Quick/asking pixels=49927c016141db37 items=20ef3047be1fa74b
 page/uk/Quick/five-paired pixels=49927c016141db37 items=20ef3047be1fa74b
 page/uk/Quick/six-monitors pixels=49927c016141db37 items=20ef3047be1fa74b
-page/uk/Monitors pixels=244e8b72a5d94c1c items=6947f620e849fed6
-page/uk/Monitors/asking pixels=7aab1c9a004c5272 items=7963c480fbce3f2b
-page/uk/Monitors/scales-5-auto pixels=d822baaa7cd00688 items=50a250f7908766b4
-page/uk/Monitors/scales-5-fixed pixels=1b13f03aa1029edd items=e684c94fa454a213
-page/uk/Monitors/scales-3-auto pixels=231db8cbc8d1bf3f items=82beb54dc980c665
-page/uk/Monitors/scales-3-fixed pixels=cafa26626d9787ba items=66e08d5c9012a23d
-page/uk/Monitors/headset-full pixels=f5772c7d6d001bee items=c729408c862e468d
-page/uk/Monitors/five-paired pixels=7aab1c9a004c5272 items=7963c480fbce3f2b
-page/uk/Monitors/six-monitors pixels=fc67bad0c1e236bb items=4ec6a3f7164d282f
+page/uk/Monitors pixels=244e8b72a5d94c1c items=2550379cc91cfcfb
+page/uk/Monitors/asking pixels=7aab1c9a004c5272 items=5a578107b02fabfb
+page/uk/Monitors/scales-5-auto pixels=d822baaa7cd00688 items=a8dc982865c6e880
+page/uk/Monitors/scales-5-fixed pixels=1b13f03aa1029edd items=0da9a91d114e1754
+page/uk/Monitors/scales-3-auto pixels=231db8cbc8d1bf3f items=0b7f4c5638b077d2
+page/uk/Monitors/scales-3-fixed pixels=cafa26626d9787ba items=a0bbe7b402cccb25
+page/uk/Monitors/curve-custom pixels=fdf15c58e1a89b82 items=64b8a140078f998d
+page/uk/Monitors/headset-full pixels=f5772c7d6d001bee items=4b84682574b8f751
+page/uk/Monitors/five-paired pixels=7aab1c9a004c5272 items=5a578107b02fabfb
+page/uk/Monitors/six-monitors pixels=fc67bad0c1e236bb items=056df7f6ac7e1f94
 page/uk/Settings(Look) pixels=0a6bf15c409cf520 items=9376e45e88bb40cb
 page/uk/Settings(Look)/asking pixels=944a2010e59de3ee items=6c5acfc1f8396024
 page/uk/Settings(Look)/five-paired pixels=944a2010e59de3ee items=6c5acfc1f8396024
 page/uk/Settings(Look)/six-monitors pixels=944a2010e59de3ee items=6c5acfc1f8396024
-page/uk/Settings(Controls) pixels=72243c565e67991a items=d92f78e276af66a5
-page/uk/Settings(Controls)/asking pixels=80bb4e5a2aafc8f3 items=1b0a30b0866eff4e
-page/uk/Settings(Controls)/five-paired pixels=80bb4e5a2aafc8f3 items=1b0a30b0866eff4e
-page/uk/Settings(Controls)/six-monitors pixels=80bb4e5a2aafc8f3 items=1b0a30b0866eff4e
+page/uk/Settings(Controls) pixels=d5e901faaf88f925 items=880fd7f753f6bea7
+page/uk/Settings(Controls)/asking pixels=61ef961a46f3770f items=d8c5ba146b1447b5
+page/uk/Settings(Controls)/five-paired pixels=61ef961a46f3770f items=d8c5ba146b1447b5
+page/uk/Settings(Controls)/six-monitors pixels=61ef961a46f3770f items=d8c5ba146b1447b5
 page/uk/Settings(Sound) pixels=639d9fedb9bef3db items=de8f41b7feadac95
 page/uk/Settings(Sound)/asking pixels=968c7ac449df4ec0 items=6cd0d9cf3e042fb7
 page/uk/Settings(Sound)/five-paired pixels=968c7ac449df4ec0 items=6cd0d9cf3e042fb7
@@ -57,7 +58,7 @@ page/uk/update-pc-newer-true pixels=af5d1ada45dda0a5 items=07d8babc7985e39a
 page/uk/update-pc-newer-false pixels=5f6eae6bef145f8a items=6432167568fbbcc6
 page/uk/update-found pixels=a93b676dd5be80da items=6646ac270deb4a35
 page/uk/update-keypad pixels=004c3c030f8932c5 items=12ac6663bcb926ec
-page/uk/intro pixels=1d56f82bf7bd8588 items=cfcd67a6fda035e0
+page/uk/intro pixels=e21d2d9a73b20c55 items=2bcbe8bc68c1b896
 page/uk/offline-new-pc pixels=6c1bee0f6a5168e4 items=d4e6ed871174c5ac
 page/uk/offline-silent pixels=4feb7dce0e1e22f6 items=35445e20b1f26754
 page/uk/offline-found pixels=d66c737930564166 items=0a73b632f2cfd0c6
@@ -69,23 +70,24 @@ page/en/Quick pixels=b54861d9604c07a8 items=bf8d9d0e6f19b60f
 page/en/Quick/asking pixels=4dc675cd72bc3f01 items=744e9555f093db0d
 page/en/Quick/five-paired pixels=4dc675cd72bc3f01 items=744e9555f093db0d
 page/en/Quick/six-monitors pixels=4dc675cd72bc3f01 items=744e9555f093db0d
-page/en/Monitors pixels=05e8bcfdb7f7266e items=d4d66020ec8d795a
-page/en/Monitors/asking pixels=98712047fd6a3a22 items=e8ca05e69cdd6760
-page/en/Monitors/scales-5-auto pixels=e129b2a9a65a3380 items=b42bf85cd94fb929
-page/en/Monitors/scales-5-fixed pixels=a8fabbdba600d1f8 items=5ffc382539ac1a1e
-page/en/Monitors/scales-3-auto pixels=55a5caf57f7cd16e items=1717a144cc9d93f9
-page/en/Monitors/scales-3-fixed pixels=aca4d3b5485be34a items=bbbf860cefed363f
-page/en/Monitors/headset-full pixels=4e33f0f8fc241cb5 items=34bee9ed27bf3d32
-page/en/Monitors/five-paired pixels=98712047fd6a3a22 items=e8ca05e69cdd6760
-page/en/Monitors/six-monitors pixels=acf04bd49eb5bae6 items=7421be047a1e4ccf
+page/en/Monitors pixels=05e8bcfdb7f7266e items=8cf412bfa1bcc695
+page/en/Monitors/asking pixels=98712047fd6a3a22 items=89bd7feed44f5aca
+page/en/Monitors/scales-5-auto pixels=e129b2a9a65a3380 items=028357dd6fd1416d
+page/en/Monitors/scales-5-fixed pixels=a8fabbdba600d1f8 items=c87c5b96f8f8e97e
+page/en/Monitors/scales-3-auto pixels=55a5caf57f7cd16e items=456a7ed75490ae1c
+page/en/Monitors/scales-3-fixed pixels=aca4d3b5485be34a items=893da448b234cf29
+page/en/Monitors/curve-custom pixels=445089cbd64a9ff1 items=06e3ad45d8bb1849
+page/en/Monitors/headset-full pixels=4e33f0f8fc241cb5 items=19661a3dc420bf49
+page/en/Monitors/five-paired pixels=98712047fd6a3a22 items=89bd7feed44f5aca
+page/en/Monitors/six-monitors pixels=acf04bd49eb5bae6 items=b51d5afd974cb519
 page/en/Settings(Look) pixels=eca9c95e20315b4d items=d5e3b5f4c132122e
 page/en/Settings(Look)/asking pixels=9ca156c24b27999d items=b83bd1d1d0b6f0c3
 page/en/Settings(Look)/five-paired pixels=9ca156c24b27999d items=b83bd1d1d0b6f0c3
 page/en/Settings(Look)/six-monitors pixels=9ca156c24b27999d items=b83bd1d1d0b6f0c3
-page/en/Settings(Controls) pixels=b22f8d07c92659e6 items=6f19f091eb1e8561
-page/en/Settings(Controls)/asking pixels=bd22e1096379bba6 items=6b3d8ae815d14a64
-page/en/Settings(Controls)/five-paired pixels=bd22e1096379bba6 items=6b3d8ae815d14a64
-page/en/Settings(Controls)/six-monitors pixels=bd22e1096379bba6 items=6b3d8ae815d14a64
+page/en/Settings(Controls) pixels=4c397452f6365297 items=03e0593e816a8b6b
+page/en/Settings(Controls)/asking pixels=cbc0beda2f89bf38 items=55e4172efd2ea76a
+page/en/Settings(Controls)/five-paired pixels=cbc0beda2f89bf38 items=55e4172efd2ea76a
+page/en/Settings(Controls)/six-monitors pixels=cbc0beda2f89bf38 items=55e4172efd2ea76a
 page/en/Settings(Sound) pixels=c940617adede32d9 items=12a5ed8cfba63967
 page/en/Settings(Sound)/asking pixels=4ce1ed323bfc312d items=4896d90962f99e12
 page/en/Settings(Sound)/five-paired pixels=4ce1ed323bfc312d items=4896d90962f99e12
@@ -122,7 +124,7 @@ page/en/update-pc-newer-true pixels=95571a19ceedbeb9 items=baa7fde7cb6601ad
 page/en/update-pc-newer-false pixels=328a4d1aeefe2118 items=88444be003bb9754
 page/en/update-found pixels=dabcc0fe47aea830 items=f907475b142fb951
 page/en/update-keypad pixels=c9625c20d51b348d items=1d123cbdd3ef652d
-page/en/intro pixels=cf090b4d88735489 items=98dd02d1bd698e66
+page/en/intro pixels=e2b15c876b200cf7 items=eb4e44e754ad5b14
 page/en/offline-new-pc pixels=033c516979445c8a items=40e6cea31e6caa34
 page/en/offline-silent pixels=62211a27cb0a7ae8 items=96e77be624bf48bf
 page/en/offline-found pixels=ed9932e380e3cfa2 items=ae67fca51bd95e96
@@ -134,23 +136,24 @@ page/qps/Quick pixels=1242d08f1a59e15d items=5b05f712f937eb1c
 page/qps/Quick/asking pixels=4b74a8596fd3fef8 items=367652be1e2be8fd
 page/qps/Quick/five-paired pixels=4b74a8596fd3fef8 items=367652be1e2be8fd
 page/qps/Quick/six-monitors pixels=4b74a8596fd3fef8 items=367652be1e2be8fd
-page/qps/Monitors pixels=6ba884072c495171 items=2c1a23fbbea0558e
-page/qps/Monitors/asking pixels=1de4fbd369e53890 items=e6531282aad447c2
-page/qps/Monitors/scales-5-auto pixels=54555d861a80ecef items=ac498df4c6495eec
-page/qps/Monitors/scales-5-fixed pixels=4a43e415d90f667d items=54b8d0d4ad91cb28
-page/qps/Monitors/scales-3-auto pixels=37e8c9ddf5f8e290 items=f01eb9346416885e
-page/qps/Monitors/scales-3-fixed pixels=47284f7133639f77 items=033e51f4b3248fd1
-page/qps/Monitors/headset-full pixels=5260f000c9b33bd9 items=df06092564d05ab5
-page/qps/Monitors/five-paired pixels=1de4fbd369e53890 items=e6531282aad447c2
-page/qps/Monitors/six-monitors pixels=50d76d3c2d497e48 items=5d5177593728640b
+page/qps/Monitors pixels=6ba884072c495171 items=29dc29c3ab9df56f
+page/qps/Monitors/asking pixels=1de4fbd369e53890 items=982b2faabf1bef09
+page/qps/Monitors/scales-5-auto pixels=54555d861a80ecef items=da38076e9367827b
+page/qps/Monitors/scales-5-fixed pixels=4a43e415d90f667d items=8cf089b6d1d857a4
+page/qps/Monitors/scales-3-auto pixels=37e8c9ddf5f8e290 items=273f36d4f6677273
+page/qps/Monitors/scales-3-fixed pixels=47284f7133639f77 items=3c11dc15275299ae
+page/qps/Monitors/curve-custom pixels=56523601b1262b4f items=2099031d9eb96cb0
+page/qps/Monitors/headset-full pixels=5260f000c9b33bd9 items=30740d04e745b235
+page/qps/Monitors/five-paired pixels=1de4fbd369e53890 items=982b2faabf1bef09
+page/qps/Monitors/six-monitors pixels=50d76d3c2d497e48 items=dc59943aa661d8b3
 page/qps/Settings(Look) pixels=38335fa9b0b87fae items=a210cd67d0a9a0ca
 page/qps/Settings(Look)/asking pixels=ffa0f23c38c098e8 items=c28374fc3195a149
 page/qps/Settings(Look)/five-paired pixels=ffa0f23c38c098e8 items=c28374fc3195a149
 page/qps/Settings(Look)/six-monitors pixels=ffa0f23c38c098e8 items=c28374fc3195a149
-page/qps/Settings(Controls) pixels=e0941ea177144827 items=9d881b18b747b487
-page/qps/Settings(Controls)/asking pixels=39ec124d143d12d9 items=27ae70f9d597e040
-page/qps/Settings(Controls)/five-paired pixels=39ec124d143d12d9 items=27ae70f9d597e040
-page/qps/Settings(Controls)/six-monitors pixels=39ec124d143d12d9 items=27ae70f9d597e040
+page/qps/Settings(Controls) pixels=7c4916c0fd147e83 items=d633a4d7c9e10c95
+page/qps/Settings(Controls)/asking pixels=a109d0e933e220bc items=471eefd8cfbff985
+page/qps/Settings(Controls)/five-paired pixels=a109d0e933e220bc items=471eefd8cfbff985
+page/qps/Settings(Controls)/six-monitors pixels=a109d0e933e220bc items=471eefd8cfbff985
 page/qps/Settings(Sound) pixels=b826b8559811321e items=007a771b075b4e5d
 page/qps/Settings(Sound)/asking pixels=7409c5c342649140 items=85ec4074116c936d
 page/qps/Settings(Sound)/five-paired pixels=7409c5c342649140 items=85ec4074116c936d
@@ -187,7 +190,7 @@ page/qps/update-pc-newer-true pixels=7f4966773fd6a164 items=0c28dd4fc8fb5ca9
 page/qps/update-pc-newer-false pixels=d1823d35d5c354c6 items=394715a1fb30f2c8
 page/qps/update-found pixels=74b032a782d90a75 items=f6a27de9481a4de5
 page/qps/update-keypad pixels=95643a8c18a34585 items=b154787dc31fd9ea
-page/qps/intro pixels=91f5fc11c5b03f2b items=28181ed1ea3972f8
+page/qps/intro pixels=c18af8923285c6f3 items=fb3d7a3b1d2ebbda
 page/qps/offline-new-pc pixels=6ee2f68ea6bd1d3e items=605d394776999a52
 page/qps/offline-silent pixels=3ab5154d7be968e6 items=c682607b7216c545
 page/qps/offline-found pixels=ca57d9f1cf133488 items=c29b70d641e8c0bb
@@ -199,18 +202,18 @@ page/uk/Quick/error-0 items=17f3e44d343e5bb5
 page/uk/Quick/error-1 items=16c76cf558d0cc33
 page/uk/Quick/error-2 items=70c09e1a50787145
 page/uk/Quick/error-3 items=334b417b1e2a65ba
-page/uk/Monitors/error-0 items=40f9169956b685ad
-page/uk/Monitors/error-1 items=20b494b62ff6eb2e
-page/uk/Monitors/error-2 items=135942c0ae5c64f0
-page/uk/Monitors/error-3 items=20c0fe5e2ad81ee2
+page/uk/Monitors/error-0 items=a66ca74f6e0a530f
+page/uk/Monitors/error-1 items=a479658c9bb37b43
+page/uk/Monitors/error-2 items=6b8659fce8342e47
+page/uk/Monitors/error-3 items=c64a44bcd6cd65ea
 page/uk/Settings(Look)/error-0 items=cd33e8beec2de8cc
 page/uk/Settings(Look)/error-1 items=df46b85f1e4fab53
 page/uk/Settings(Look)/error-2 items=e66887839b316ab3
 page/uk/Settings(Look)/error-3 items=9af0d3a33b568dca
-page/uk/Settings(Controls)/error-0 items=9f93216d10dfa618
-page/uk/Settings(Controls)/error-1 items=e4897f0b38803273
-page/uk/Settings(Controls)/error-2 items=2dd8c5b962371e72
-page/uk/Settings(Controls)/error-3 items=fe9c9adb123df604
+page/uk/Settings(Controls)/error-0 items=670f44f08f0176b9
+page/uk/Settings(Controls)/error-1 items=5ef1c637d606d506
+page/uk/Settings(Controls)/error-2 items=64061145850a2d22
+page/uk/Settings(Controls)/error-3 items=688ae67ff8abe3be
 page/uk/Settings(Sound)/error-0 items=b66877e3cbba267f
 page/uk/Settings(Sound)/error-1 items=4af57fe3763ea668
 page/uk/Settings(Sound)/error-2 items=ad4dd6230e4527a6
@@ -271,10 +274,10 @@ page/uk/update-keypad/error-0 items=50ae9a28ef712510
 page/uk/update-keypad/error-1 items=932a8e07c4dc57c1
 page/uk/update-keypad/error-2 items=08a4f4c09962d888
 page/uk/update-keypad/error-3 items=d2e15095071f3168
-page/uk/intro/error-0 items=2382cd26b26656c0
-page/uk/intro/error-1 items=233287421f11d788
-page/uk/intro/error-2 items=b6a1b33488d01617
-page/uk/intro/error-3 items=0ab816dd8f1b15e4
+page/uk/intro/error-0 items=487d5c0a80dcd2f4
+page/uk/intro/error-1 items=3627e292a196e21e
+page/uk/intro/error-2 items=cb8ca1adb7404468
+page/uk/intro/error-3 items=b1948cf5c0d22f7d
 page/uk/offline-new-pc/error-0 items=417ff3652c555721
 page/uk/offline-new-pc/error-1 items=5e7727ddccacb20c
 page/uk/offline-new-pc/error-2 items=a76e6cb94adaffaa
@@ -307,18 +310,18 @@ page/en/Quick/error-0 items=8d36aea4feafb8b7
 page/en/Quick/error-1 items=df64c8bdea1311ff
 page/en/Quick/error-2 items=b007eb650f6a5539
 page/en/Quick/error-3 items=8b49b7b1f176a047
-page/en/Monitors/error-0 items=8675b1f0fe0ba966
-page/en/Monitors/error-1 items=89d4762277de3d04
-page/en/Monitors/error-2 items=fa68b2f77b7231ac
-page/en/Monitors/error-3 items=297b5137a13ebbf4
+page/en/Monitors/error-0 items=e4909d2cb32ef023
+page/en/Monitors/error-1 items=69f958e719bd027d
+page/en/Monitors/error-2 items=0c31017dabf11991
+page/en/Monitors/error-3 items=0d86eb7afa440e74
 page/en/Settings(Look)/error-0 items=f9c9ab1a1940b5d5
 page/en/Settings(Look)/error-1 items=fd2863eafad4865a
 page/en/Settings(Look)/error-2 items=d3dfb3cdfbcd50d1
 page/en/Settings(Look)/error-3 items=ed35c9e66c58b581
-page/en/Settings(Controls)/error-0 items=e11e6ad560426fa4
-page/en/Settings(Controls)/error-1 items=43bdad8b32c10093
-page/en/Settings(Controls)/error-2 items=4d75371f0c34e8fd
-page/en/Settings(Controls)/error-3 items=3a4405c45101de67
+page/en/Settings(Controls)/error-0 items=cff4fea81a84906b
+page/en/Settings(Controls)/error-1 items=4b57d7a8ad41f82f
+page/en/Settings(Controls)/error-2 items=de23f7dbf9360324
+page/en/Settings(Controls)/error-3 items=6d1d318da95c7932
 page/en/Settings(Sound)/error-0 items=d0fa5af602c9296c
 page/en/Settings(Sound)/error-1 items=1ac01ec25e81794c
 page/en/Settings(Sound)/error-2 items=c8ba42b4946e6bb2
@@ -379,10 +382,10 @@ page/en/update-keypad/error-0 items=0b05b0191d85d9a3
 page/en/update-keypad/error-1 items=f556d9cde24e189c
 page/en/update-keypad/error-2 items=afe04b73cb669a8c
 page/en/update-keypad/error-3 items=36e483246219d2d7
-page/en/intro/error-0 items=d222e73bb22f1de6
-page/en/intro/error-1 items=2a8c9c9061719602
-page/en/intro/error-2 items=3e37ab629be2acfc
-page/en/intro/error-3 items=7916af7387e0d9d1
+page/en/intro/error-0 items=84d211c6972c29d3
+page/en/intro/error-1 items=0aad7243f84f2a05
+page/en/intro/error-2 items=378d04f5b4f64c80
+page/en/intro/error-3 items=a477d0bf480744e2
 page/en/offline-new-pc/error-0 items=518ce30b497be115
 page/en/offline-new-pc/error-1 items=5c856a1673307e5b
 page/en/offline-new-pc/error-2 items=a34deee2f889d093
@@ -415,18 +418,18 @@ page/qps/Quick/error-0 items=95b7ecea3a60e354
 page/qps/Quick/error-1 items=3aeac082b608bff2
 page/qps/Quick/error-2 items=543b2b09c7d2b427
 page/qps/Quick/error-3 items=cd5b3ec3149fccc3
-page/qps/Monitors/error-0 items=f26b152d0f78c61f
-page/qps/Monitors/error-1 items=cf27f7fe2b9b6eb6
-page/qps/Monitors/error-2 items=827a7144f44c88e0
-page/qps/Monitors/error-3 items=6a7072e41693b35d
+page/qps/Monitors/error-0 items=56befafe440f8768
+page/qps/Monitors/error-1 items=0fe164d7124dd0f6
+page/qps/Monitors/error-2 items=21a8f635d95778f2
+page/qps/Monitors/error-3 items=94a93ff64b521e4b
 page/qps/Settings(Look)/error-0 items=b744607faa932016
 page/qps/Settings(Look)/error-1 items=0ceed9b52274d72f
 page/qps/Settings(Look)/error-2 items=0a6e64b8ef07f3eb
 page/qps/Settings(Look)/error-3 items=68e4854b35fe69b1
-page/qps/Settings(Controls)/error-0 items=4b3be994da874356
-page/qps/Settings(Controls)/error-1 items=f5cd249938b534d6
-page/qps/Settings(Controls)/error-2 items=889a69bcfd7552c5
-page/qps/Settings(Controls)/error-3 items=998d3e27c4013f00
+page/qps/Settings(Controls)/error-0 items=ad618c3790d305c3
+page/qps/Settings(Controls)/error-1 items=56161291f9b34c01
+page/qps/Settings(Controls)/error-2 items=8e044fcd5ab3eb45
+page/qps/Settings(Controls)/error-3 items=ad1827e228228d76
 page/qps/Settings(Sound)/error-0 items=28ec1bcb70df2fe0
 page/qps/Settings(Sound)/error-1 items=a4e17c4c687d6bbf
 page/qps/Settings(Sound)/error-2 items=e465ab83de98906d
@@ -487,10 +490,10 @@ page/qps/update-keypad/error-0 items=bd6bd8130d56b1ce
 page/qps/update-keypad/error-1 items=d40f6c85497cf98e
 page/qps/update-keypad/error-2 items=8d253b20dabddd73
 page/qps/update-keypad/error-3 items=3f7c77d87ff4e74f
-page/qps/intro/error-0 items=958c9205398a8a1d
-page/qps/intro/error-1 items=fd46c93ed2008cdc
-page/qps/intro/error-2 items=0cb7c64f06cd0a17
-page/qps/intro/error-3 items=bee4e51ba7ae8cba
+page/qps/intro/error-0 items=ef4fce7fe122e94c
+page/qps/intro/error-1 items=aea898816b0f31ef
+page/qps/intro/error-2 items=878420112021c8c9
+page/qps/intro/error-3 items=e48ca950415226f3
 page/qps/offline-new-pc/error-0 items=a734ad5f62f40ae2
 page/qps/offline-new-pc/error-1 items=940c790174d57849
 page/qps/offline-new-pc/error-2 items=e38de8fd03a22d8b
@@ -538,28 +541,33 @@ page/uk/Settings(Look)/rest-20 pixels=0ad4551712ee4b90 items=46ce7fd0bde48fe9
 page/uk/Settings(Look)/rest-60 pixels=4868c29c3f2f2e81 items=ee6fa4dbfcf00e35
 page/uk/Settings(Look)/brightness-80 pixels=53e3fd97df3ab8f9 items=f53227ff71804d59
 page/uk/Settings(Look)/brightness-40 pixels=7820f128399d3dd3 items=15bb9da500898d14
-page/uk/Monitors/wall pixels=b62672f5c0d42125 items=02c3350c65bae479
-page/uk/Monitors/overhead pixels=f80c3d9cf9790d2a items=a028ad45638fc04e
-page/uk/Monitors/curve-gentle pixels=859ffe7130890a03 items=5180d4c93e7bbb9b
-page/uk/Monitors/curve-strong pixels=6f1cecf66f28618d items=678c1153e8cbb534
-page/uk/Monitors/no-curve pixels=c7788a506c23b8e5 items=725005407d6c46ba
-page/uk/Settings(Controls)/hands-hidden pixels=3575e4bc00e1e650 items=121baf03775ba39c
-page/uk/Settings(Controls)/hands-control pixels=2846d441a3906af4 items=90b40dd8eb836b46
-page/uk/Settings(Controls)/no-hands pixels=94d4d05d5a4995d4 items=cefae5cd87693247
-page/uk/Settings(Controls)/drag-row pixels=72243c565e67991a items=d92f78e276af66a5
-page/uk/Settings(Controls)/drag-all pixels=72243c565e67991a items=d92f78e276af66a5
-page/uk/Settings(Controls)/locked pixels=72243c565e67991a items=d92f78e276af66a5
-page/uk/Settings(Controls)/follow pixels=72243c565e67991a items=d92f78e276af66a5
-page/uk/Settings(Controls)/no-magnet pixels=72243c565e67991a items=d92f78e276af66a5
-page/uk/Settings(Controls)/gaze-mouse pixels=7a5c4a54598399e7 items=2e158e7896182423
-page/uk/Settings(Controls)/mouse-can-move pixels=730c4e7e0c29bbc0 items=00347bbff25ce54e
-page/uk/Settings(Controls)/large-menu pixels=653de26a48f46fd3 items=9f9eada94c35d32e
-page/uk/Settings(Controls)/left-handed pixels=b05772cca9cb04a2 items=96f16a4d84362f9c
-page/uk/Settings(Controls)/no-menu-button pixels=f48946f1f9e251c5 items=d71de29f293e4258
-page/uk/Settings(Controls)/notifications pixels=72243c565e67991a items=d92f78e276af66a5
-page/uk/Settings(Controls)/battery-saver pixels=a73182fbb015f234 items=66dc1549307d736c
-page/uk/Settings(Controls)/no-display-rates pixels=f4dd14e62e543ba6 items=1b2f88439b10470f
-page/uk/Settings(Controls)/rate-72 pixels=8c6b2531c54151b7 items=aa3c3f36f62f6e79
+page/uk/Monitors/wall pixels=b62672f5c0d42125 items=95274aef40361d89
+page/uk/Monitors/overhead pixels=f80c3d9cf9790d2a items=2b991bef2fba09ad
+page/uk/Monitors/curve-gentle pixels=859ffe7130890a03 items=fb15505f3674d16d
+page/uk/Monitors/curve-strong pixels=6f1cecf66f28618d items=b3d6f04f18091fc6
+page/uk/Monitors/no-curve pixels=c7788a506c23b8e5 items=ada452e59357e1ae
+page/uk/Monitors/curve-custom pixels=efe88707d95c3765 items=fa610839c3c1188b
+page/uk/Monitors/curve-custom-gentle pixels=efe88707d95c3765 items=bb203505dbcab5f8
+page/uk/Monitors/curve-custom-no-curve pixels=c7788a506c23b8e5 items=ada452e59357e1ae
+page/uk/Settings(Controls)/hands-hidden pixels=f7fd8b5e9f3b0aef items=a1c5f1fd7c9108b9
+page/uk/Settings(Controls)/hands-control pixels=321a7e0845117d47 items=f10ae883e5fbfb55
+page/uk/Settings(Controls)/no-hands pixels=3fbf776750dc7cc7 items=acd20409dbfbf3fd
+page/uk/Settings(Controls)/drag-row pixels=d5e901faaf88f925 items=880fd7f753f6bea7
+page/uk/Settings(Controls)/drag-all pixels=d5e901faaf88f925 items=880fd7f753f6bea7
+page/uk/Settings(Controls)/locked pixels=d5e901faaf88f925 items=880fd7f753f6bea7
+page/uk/Settings(Controls)/follow pixels=d5e901faaf88f925 items=880fd7f753f6bea7
+page/uk/Settings(Controls)/no-magnet pixels=d5e901faaf88f925 items=880fd7f753f6bea7
+page/uk/Settings(Controls)/gaze-mouse pixels=2655d6ca021dc446 items=68a86ce642db2977
+page/uk/Settings(Controls)/mouse-can-move pixels=95d9ebb593e4b858 items=1b6a910d77af4a6f
+page/uk/Settings(Controls)/large-menu pixels=d58fd372e4c2c4a0 items=586180ea1860037a
+page/uk/Settings(Controls)/left-handed pixels=f333f36cfdad9459 items=ceea81004f3f3398
+page/uk/Settings(Controls)/mouse-hand-left pixels=07ad20f129c4538f items=74ad62e640adec74
+page/uk/Settings(Controls)/mouse-hand-right pixels=3c7636d7216a8c65 items=75a55d181603e6c4
+page/uk/Settings(Controls)/no-menu-button pixels=f68691869f10362a items=81687fa93b8f1e39
+page/uk/Settings(Controls)/notifications pixels=d5e901faaf88f925 items=880fd7f753f6bea7
+page/uk/Settings(Controls)/battery-saver pixels=64ea87431e8f2c34 items=855b4404350f485a
+page/uk/Settings(Controls)/no-display-rates pixels=f90047773f51fa7d items=13c5f30c8628115c
+page/uk/Settings(Controls)/rate-72 pixels=adbe069227325a8c items=5005b46346e8d4df
 page/uk/Settings(Sound)/sound-to-headset pixels=19306be4c9185dc1 items=ec53cf7b015387fe
 page/uk/Settings(Sound)/mic-off pixels=d49acf516e2d4e22 items=adcf7858316326c7
 page/uk/Settings(Sound)/mic-allowed pixels=de33e0ed32babe29 items=81bbabe82872ec48
@@ -581,24 +589,24 @@ page/uk/Settings(Pc)/not-known-limits pixels=78666f50d064bb2c items=875d2455bc2d
 page/uk/Settings(Paired)/one-paired pixels=b2890078c288a7b2 items=1f742187fb8e00dc
 page/uk/Settings(Paired)/none-paired pixels=6f348b54f9f71a32 items=ebdfcdbaf5992405
 page/uk/Settings(Paired)/forgetting pixels=5ed177264b17b1d4 items=e989c702862b9b64
-page/uk/Monitors/no-sizes-known pixels=843e88520dfd7c29 items=242b91cea4b4fa30
-page/uk/Monitors/no-scales pixels=6ff8acb12c018fdc items=5d6439a67a911ff7
-page/uk/Monitors/scale-150 pixels=e7b02776639fcda3 items=77cbf93c737da9b2
-page/uk/Monitors/none pixels=7a8f5585b9ad165d items=52ccdc696686ee17
-page/uk/Monitors/recovering pixels=2d589b5b949f1537 items=a2c593518f846c14
-page/uk/Monitors/not-shown pixels=2e17818fa5874162 items=10fe495883c60397
-page/uk/Monitors/paused pixels=168b74b339030eb3 items=0434d578e1ca31f9
-page/uk/Monitors/places pixels=c203cae0fb220132 items=1d4737ba5dcf3d29
-page/uk/Monitors/places-above-below pixels=472808138f5064f3 items=58023abb3c6d6b69
-page/uk/Monitors/picked-first pixels=aeada27f89f16e4b items=261089b778158ff3
-page/uk/Monitors/picked-window pixels=4e572411b8d033d4 items=6839a7b8fce26c97
-page/uk/Monitors/no-primary pixels=67110174b110f57d items=e4db29281408054d
-page/uk/Monitors/cinema pixels=244e8b72a5d94c1c items=6947f620e849fed6
-page/uk/Monitors/two-windows pixels=548de7dd333dcd98 items=2dd12f3a49d67527
-page/uk/Monitors/no-windows pixels=30a1bcfd3b8fea4c items=1ab1dea8a6f2b512
-page/uk/Monitors/seven-displays pixels=f01a26a40748ba26 items=a611e54afd413d9e
-page/uk/Monitors/seven-displays-second-page pixels=c1934e38eb139e94 items=955e36d2086e057d
-page/uk/Monitors/no-displays pixels=969659ec89f40188 items=7b77c58440a33f1d
+page/uk/Monitors/no-sizes-known pixels=843e88520dfd7c29 items=00b24bf0c514db77
+page/uk/Monitors/no-scales pixels=6ff8acb12c018fdc items=8b0e2dc7345c24aa
+page/uk/Monitors/scale-150 pixels=e7b02776639fcda3 items=3b9d8cf49f6a4723
+page/uk/Monitors/none pixels=7a8f5585b9ad165d items=5e42582fab6869a9
+page/uk/Monitors/recovering pixels=2d589b5b949f1537 items=6dc692aaa6dcf629
+page/uk/Monitors/not-shown pixels=2e17818fa5874162 items=1fc9ab5a6267c5d5
+page/uk/Monitors/paused pixels=168b74b339030eb3 items=86d94589ecc2c925
+page/uk/Monitors/places pixels=c203cae0fb220132 items=389173295026a3c1
+page/uk/Monitors/places-above-below pixels=472808138f5064f3 items=d2b78783109ccb71
+page/uk/Monitors/picked-first pixels=aeada27f89f16e4b items=1739b0bed55b08b4
+page/uk/Monitors/picked-window pixels=4e572411b8d033d4 items=7fefa3c113adea69
+page/uk/Monitors/no-primary pixels=67110174b110f57d items=3358a8a4fd820c84
+page/uk/Monitors/cinema pixels=244e8b72a5d94c1c items=2550379cc91cfcfb
+page/uk/Monitors/two-windows pixels=548de7dd333dcd98 items=f0069361abd80310
+page/uk/Monitors/no-windows pixels=30a1bcfd3b8fea4c items=bb05a0b6fce1f070
+page/uk/Monitors/seven-displays pixels=f01a26a40748ba26 items=ffe8ece7570fd27c
+page/uk/Monitors/seven-displays-second-page pixels=c1934e38eb139e94 items=8675abf0435ca707
+page/uk/Monitors/no-displays pixels=969659ec89f40188 items=35679491a2193e6e
 page/uk/Quick/audio-off pixels=21535508e769436c items=1cd83968e5c3c2dd
 page/uk/Quick/mic-off pixels=6a9fb8d7beb77247 items=bc054b49417bc371
 page/uk/Quick/mic-denied-off pixels=6a9fb8d7beb77247 items=bc054b49417bc371
@@ -634,28 +642,33 @@ page/en/Settings(Look)/rest-20 pixels=fb8766e87b3c3325 items=06e20f83a2d23565
 page/en/Settings(Look)/rest-60 pixels=0ef1ebbbabf79120 items=a43cc56905ab5063
 page/en/Settings(Look)/brightness-80 pixels=2023bbc76bde5ea7 items=b395e66fdc389931
 page/en/Settings(Look)/brightness-40 pixels=5a5ea698d3a8d4d5 items=a711f2fc0719dcaa
-page/en/Monitors/wall pixels=7d1db9e9596dd585 items=30b2a893e2fc5b1e
-page/en/Monitors/overhead pixels=bf529b70d1c6fc16 items=5d2019529997d871
-page/en/Monitors/curve-gentle pixels=49f9e86dcc9974bd items=e099ef6cefb795bb
-page/en/Monitors/curve-strong pixels=dfddb0210e765e29 items=777b302d308dcadc
-page/en/Monitors/no-curve pixels=75b0065613e5b6b0 items=9b67b560cb987d0d
-page/en/Settings(Controls)/hands-hidden pixels=15fa85dbb2db25bb items=dc76d375150ec541
-page/en/Settings(Controls)/hands-control pixels=dd5712345ad8a987 items=b2e293afcc7a46b4
-page/en/Settings(Controls)/no-hands pixels=c67afe47707310c9 items=9e61c87e1ad87b63
-page/en/Settings(Controls)/drag-row pixels=b22f8d07c92659e6 items=6f19f091eb1e8561
-page/en/Settings(Controls)/drag-all pixels=b22f8d07c92659e6 items=6f19f091eb1e8561
-page/en/Settings(Controls)/locked pixels=b22f8d07c92659e6 items=6f19f091eb1e8561
-page/en/Settings(Controls)/follow pixels=b22f8d07c92659e6 items=6f19f091eb1e8561
-page/en/Settings(Controls)/no-magnet pixels=b22f8d07c92659e6 items=6f19f091eb1e8561
-page/en/Settings(Controls)/gaze-mouse pixels=0000b236090106b9 items=1c91c3209026cd4b
-page/en/Settings(Controls)/mouse-can-move pixels=98edc8ac5e88857d items=6439023b6758204d
-page/en/Settings(Controls)/large-menu pixels=b09660eb1dc39188 items=6103ae6b4e89c794
-page/en/Settings(Controls)/left-handed pixels=cbb38a079a308143 items=007a4e147fff3cae
-page/en/Settings(Controls)/no-menu-button pixels=c26cbb2711899701 items=f664f752263a51a7
-page/en/Settings(Controls)/notifications pixels=b22f8d07c92659e6 items=6f19f091eb1e8561
-page/en/Settings(Controls)/battery-saver pixels=ab672c6e312dcc23 items=a2083e95d197edb0
-page/en/Settings(Controls)/no-display-rates pixels=eb94f13b8d9cccb7 items=75e3864e5406b959
-page/en/Settings(Controls)/rate-72 pixels=81fe37a15e417c2f items=fc1bf2698757e7f1
+page/en/Monitors/wall pixels=7d1db9e9596dd585 items=e9bf572d11e7f4c7
+page/en/Monitors/overhead pixels=bf529b70d1c6fc16 items=651923fdc578aead
+page/en/Monitors/curve-gentle pixels=49f9e86dcc9974bd items=a0231b1da9437c83
+page/en/Monitors/curve-strong pixels=dfddb0210e765e29 items=bea01175a0b674f5
+page/en/Monitors/no-curve pixels=75b0065613e5b6b0 items=7003b22fd8f699c3
+page/en/Monitors/curve-custom pixels=e1a4a4eda7d62d05 items=59c1c8f3f8606ef4
+page/en/Monitors/curve-custom-gentle pixels=e1a4a4eda7d62d05 items=5178721b9a4365e6
+page/en/Monitors/curve-custom-no-curve pixels=75b0065613e5b6b0 items=7003b22fd8f699c3
+page/en/Settings(Controls)/hands-hidden pixels=7103a7288182f00b items=6e3ba05de99a5902
+page/en/Settings(Controls)/hands-control pixels=9cc695e92ef0d736 items=603c6a1b4c0e9b90
+page/en/Settings(Controls)/no-hands pixels=ff49ba399ce2bc33 items=0fa9fd6b861ef6c9
+page/en/Settings(Controls)/drag-row pixels=4c397452f6365297 items=03e0593e816a8b6b
+page/en/Settings(Controls)/drag-all pixels=4c397452f6365297 items=03e0593e816a8b6b
+page/en/Settings(Controls)/locked pixels=4c397452f6365297 items=03e0593e816a8b6b
+page/en/Settings(Controls)/follow pixels=4c397452f6365297 items=03e0593e816a8b6b
+page/en/Settings(Controls)/no-magnet pixels=4c397452f6365297 items=03e0593e816a8b6b
+page/en/Settings(Controls)/gaze-mouse pixels=2ddfe106d231c536 items=8b9a8173586bb1ed
+page/en/Settings(Controls)/mouse-can-move pixels=eb29399f7afe9c38 items=99a2e7595e37b3f8
+page/en/Settings(Controls)/large-menu pixels=c9c43002688e06c2 items=2d6fb6e3a4d00829
+page/en/Settings(Controls)/left-handed pixels=c3cd9106f4cded5a items=f4485e8a46a4aafe
+page/en/Settings(Controls)/mouse-hand-left pixels=7ea131e30b13c46a items=680693d8b53c5327
+page/en/Settings(Controls)/mouse-hand-right pixels=e7def19c1e3e190f items=bf1838224e135c57
+page/en/Settings(Controls)/no-menu-button pixels=ade9ac6ecb407792 items=5599f43897ecccc4
+page/en/Settings(Controls)/notifications pixels=4c397452f6365297 items=03e0593e816a8b6b
+page/en/Settings(Controls)/battery-saver pixels=9792fbf03000b0fc items=337b543f8f64dc89
+page/en/Settings(Controls)/no-display-rates pixels=d19433fca09d223d items=efe068332f705a0c
+page/en/Settings(Controls)/rate-72 pixels=17c2796a94217f7b items=f0d35bde204e807c
 page/en/Settings(Sound)/sound-to-headset pixels=db670b1f4bed220f items=cd0cfe5c330123f9
 page/en/Settings(Sound)/mic-off pixels=ba7067b987e4603c items=3432699e8f519af6
 page/en/Settings(Sound)/mic-allowed pixels=b80099c940d66beb items=e0239b60cadcd05e
@@ -677,24 +690,24 @@ page/en/Settings(Pc)/not-known-limits pixels=95932a14b622341c items=cbadae67536c
 page/en/Settings(Paired)/one-paired pixels=74125fe3e36c5831 items=106a7cc62dba6485
 page/en/Settings(Paired)/none-paired pixels=6bf72b9a6b77099c items=862e08f200bc6930
 page/en/Settings(Paired)/forgetting pixels=5e5c11047c90131c items=53f25066b7835915
-page/en/Monitors/no-sizes-known pixels=386c04359ca65102 items=0826b832c087d8e6
-page/en/Monitors/no-scales pixels=1002a7cbbd7848ac items=e654d0eb2badadab
-page/en/Monitors/scale-150 pixels=366cd4bfcf18bc87 items=966f9672fd61e20a
-page/en/Monitors/none pixels=9a1a4b8ddc243739 items=f1bf13e5aac5fbb6
-page/en/Monitors/recovering pixels=f91286c54bb79eb7 items=d27f9c426100e9dc
-page/en/Monitors/not-shown pixels=e723ddbfaa5f4cc1 items=8b38d6e75df8921a
-page/en/Monitors/paused pixels=bec32d6a4ba19c81 items=b1d725c3bd53f24d
-page/en/Monitors/places pixels=50417775e1b9a5e3 items=794019f22e9f1da3
-page/en/Monitors/places-above-below pixels=cfac39ca44461dcf items=37e26fabe7210a1f
-page/en/Monitors/picked-first pixels=6449cf79339d11b0 items=a9a0f136e865ae0c
-page/en/Monitors/picked-window pixels=06ddcb65ca126b63 items=e01747ca62e4e7ff
-page/en/Monitors/no-primary pixels=5bb539666c7b7c5c items=cf5328f27194347e
-page/en/Monitors/cinema pixels=05e8bcfdb7f7266e items=d4d66020ec8d795a
-page/en/Monitors/two-windows pixels=27056d2fa7e03890 items=a49af3cbf61ea1c3
-page/en/Monitors/no-windows pixels=540fadca9651cd7b items=ebd98b11187497c6
-page/en/Monitors/seven-displays pixels=c038820654934a91 items=c2ac9395d235fa17
-page/en/Monitors/seven-displays-second-page pixels=6d3a82296346cca2 items=8c90f48f51f9eed5
-page/en/Monitors/no-displays pixels=77472b82223f1a07 items=14a73e65a80e7425
+page/en/Monitors/no-sizes-known pixels=386c04359ca65102 items=f3f7d1796492f906
+page/en/Monitors/no-scales pixels=1002a7cbbd7848ac items=d1559313774fa359
+page/en/Monitors/scale-150 pixels=366cd4bfcf18bc87 items=89c6e5a74cc920ba
+page/en/Monitors/none pixels=9a1a4b8ddc243739 items=e0101fcaa9498a47
+page/en/Monitors/recovering pixels=f91286c54bb79eb7 items=35b8210c8e5445fa
+page/en/Monitors/not-shown pixels=e723ddbfaa5f4cc1 items=1e61835308b47580
+page/en/Monitors/paused pixels=bec32d6a4ba19c81 items=7065c99a4622f7ba
+page/en/Monitors/places pixels=50417775e1b9a5e3 items=0258632169582f65
+page/en/Monitors/places-above-below pixels=cfac39ca44461dcf items=7ebae619b7568806
+page/en/Monitors/picked-first pixels=6449cf79339d11b0 items=18b48f95dcb02f55
+page/en/Monitors/picked-window pixels=06ddcb65ca126b63 items=922dc0e5f061db38
+page/en/Monitors/no-primary pixels=5bb539666c7b7c5c items=7c09d73af4c4272d
+page/en/Monitors/cinema pixels=05e8bcfdb7f7266e items=8cf412bfa1bcc695
+page/en/Monitors/two-windows pixels=27056d2fa7e03890 items=46beb162a2c93f6d
+page/en/Monitors/no-windows pixels=540fadca9651cd7b items=abca54842335cea0
+page/en/Monitors/seven-displays pixels=c038820654934a91 items=34448a8575d0d5f6
+page/en/Monitors/seven-displays-second-page pixels=6d3a82296346cca2 items=9885d0fee288186d
+page/en/Monitors/no-displays pixels=77472b82223f1a07 items=c4a14eb29578b92c
 page/en/Quick/audio-off pixels=83bbc07ef4fc6bfe items=a9a80853a23b1673
 page/en/Quick/mic-off pixels=8b6f793fd63ffc70 items=66529fa0e9098a46
 page/en/Quick/mic-denied-off pixels=8b6f793fd63ffc70 items=66529fa0e9098a46
@@ -767,170 +780,170 @@ page/uk/Quick/error/button-10-failed note=be986b7e133e2476 items=da2ed7464ce9615
 page/uk/Quick/error/button-10-done note=0c51f2d1a347f96c items=73a44841c664e22a
 page/uk/Quick/error/button-11-failed note=710236ef8887f8f7 items=5ee2710e2e5c7b17
 page/uk/Quick/error/button-11-done note=54eeda5cef4f3c9a items=3a3a6f61f9bc5b30
-page/uk/Monitors/bottom-waiting note=7a76f7bedb6a902b items=eca4031f9b12db25
-page/uk/Monitors/bottom-done note=4cf4aa06ad9db828 items=1c0e14cc8cdd76ee
-page/uk/Monitors/bottom-failed note=4f3941a1c936e18c items=015b6f7359caf36a
-page/uk/Monitors/bottom-info note=66bf8714843fc90f items=2bf2b66e3a7ba79a
-page/uk/Monitors/button-0-failed note=160608b453237549 items=d06da400726ee83a
-page/uk/Monitors/button-0-done note=0a5ce38114fea127 items=3b6b569855a00182
-page/uk/Monitors/button-1-failed note=fbe5ccca6fbd4ac1 items=a1ac04566f7e9ed7
-page/uk/Monitors/button-1-done note=1a4b2e62f75931b2 items=b9bbcf30756392e4
-page/uk/Monitors/button-2-failed note=78ee291f0bb13e3c items=4a361214cfbf6893
-page/uk/Monitors/button-2-done note=572ebfe9fcf6789a items=062b6480017ab89c
-page/uk/Monitors/button-3-failed note=05104176d45650fd items=77acd19b95f9b01a
-page/uk/Monitors/button-3-done note=da46be62acea41c2 items=b427c31c63c3d8eb
-page/uk/Monitors/button-4-failed note=05104176d45650fd items=77acd19b95f9b01a
-page/uk/Monitors/button-4-done note=b6a44687b1bb22f3 items=e217097da909c9fd
-page/uk/Monitors/button-5-failed note=05104176d45650fd items=77acd19b95f9b01a
-page/uk/Monitors/button-5-done note=b6a44687b1bb22f3 items=e217097da909c9fd
-page/uk/Monitors/button-6-failed note=6bbdd8782c1759df items=b8dc7af7839cfa0b
-page/uk/Monitors/button-6-done note=b27573e8b9480a54 items=ee18f43a31372b10
-page/uk/Monitors/button-7-failed note=6bbdd8782c1759df items=b8dc7af7839cfa0b
-page/uk/Monitors/button-7-done note=b27573e8b9480a54 items=ee18f43a31372b10
-page/uk/Monitors/button-8-failed note=05104176d45650fd items=77acd19b95f9b01a
-page/uk/Monitors/button-8-done note=b6a44687b1bb22f3 items=e217097da909c9fd
-page/uk/Monitors/button-9-failed note=6bbdd8782c1759df items=b8dc7af7839cfa0b
-page/uk/Monitors/button-9-done note=8316c1005552b7a8 items=9b4ca4686bdd77e7
-page/uk/Monitors/button-10-failed note=6bbdd8782c1759df items=b8dc7af7839cfa0b
-page/uk/Monitors/button-10-done note=b27573e8b9480a54 items=ee18f43a31372b10
-page/uk/Monitors/button-11-failed note=200ba1e8d4cfc250 items=388f761c6c2808a5
-page/uk/Monitors/button-11-done note=bbf5695af8d6cba8 items=f6e089d608d9f14f
-page/uk/Monitors/button-12-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-12-done note=0475b0471dac28a3 items=bab387e61cfc0e7e
-page/uk/Monitors/button-13-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-13-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-14-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-14-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-15-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-15-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-16-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-16-done note=8c37d029ce7407a9 items=2d2f5be04734ff73
-page/uk/Monitors/button-17-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-17-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-18-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-18-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-19-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-19-done note=8c37d029ce7407a9 items=2d2f5be04734ff73
-page/uk/Monitors/button-20-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-20-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-21-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-21-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-22-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-22-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-23-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-23-done note=8c37d029ce7407a9 items=2d2f5be04734ff73
-page/uk/Monitors/button-24-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-24-done note=bd4439dbb644cb50 items=7a067143baf5ba9b
-page/uk/Monitors/button-25-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-25-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-26-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-26-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-27-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-27-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-28-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-28-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-29-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-29-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-30-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-30-done note=314b097fd2c1ed4c items=838ecf22a55d352a
-page/uk/Monitors/button-31-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-31-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-32-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-32-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-33-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-33-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-34-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-34-done note=11da309ae5398748 items=e24b98e71484b480
-page/uk/Monitors/button-35-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-35-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-36-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-36-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-37-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-37-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/button-38-failed note=7426a6d269e368b6 items=45ab1d9440da9452
-page/uk/Monitors/button-38-done note=653ddddb70029a69 items=7f75022ce336400c
-page/uk/Monitors/error/bottom-waiting note=13742f7f9f272b86 items=dbafb01d7899eeb2
-page/uk/Monitors/error/bottom-done note=9cd65d2903b2e4de items=32baf97ef711a880
-page/uk/Monitors/error/bottom-failed note=27c83bf354d218f1 items=6db24e1a0bf2addc
-page/uk/Monitors/error/bottom-info note=d5937203cd067a38 items=c526cad814737bc9
-page/uk/Monitors/error/button-0-failed note=160608b453237549 items=210030230c9ecfbd
-page/uk/Monitors/error/button-0-done note=0a5ce38114fea127 items=542b8f4ac41b704f
-page/uk/Monitors/error/button-1-failed note=fbe5ccca6fbd4ac1 items=1c868d406410e012
-page/uk/Monitors/error/button-1-done note=1a4b2e62f75931b2 items=b0b299d81b7393eb
-page/uk/Monitors/error/button-2-failed note=78ee291f0bb13e3c items=c70ac28dbd4fa3af
-page/uk/Monitors/error/button-2-done note=572ebfe9fcf6789a items=b4fe0556a19e8d56
-page/uk/Monitors/error/button-3-failed note=05104176d45650fd items=5c0773ed12c790bb
-page/uk/Monitors/error/button-3-done note=da46be62acea41c2 items=6d0ed363c5c080c3
-page/uk/Monitors/error/button-4-failed note=05104176d45650fd items=5c0773ed12c790bb
-page/uk/Monitors/error/button-4-done note=b6a44687b1bb22f3 items=cff9958f8d088b50
-page/uk/Monitors/error/button-5-failed note=05104176d45650fd items=5c0773ed12c790bb
-page/uk/Monitors/error/button-5-done note=b6a44687b1bb22f3 items=cff9958f8d088b50
-page/uk/Monitors/error/button-6-failed note=6bbdd8782c1759df items=589f14ac7ea5ac04
-page/uk/Monitors/error/button-6-done note=b27573e8b9480a54 items=07fc9c5af37ac5b1
-page/uk/Monitors/error/button-7-failed note=6bbdd8782c1759df items=589f14ac7ea5ac04
-page/uk/Monitors/error/button-7-done note=b27573e8b9480a54 items=07fc9c5af37ac5b1
-page/uk/Monitors/error/button-8-failed note=05104176d45650fd items=5c0773ed12c790bb
-page/uk/Monitors/error/button-8-done note=b6a44687b1bb22f3 items=cff9958f8d088b50
-page/uk/Monitors/error/button-9-failed note=05104176d45650fd items=5c0773ed12c790bb
-page/uk/Monitors/error/button-9-done note=8f448703d4e4f357 items=245087b78e25a9f8
-page/uk/Monitors/error/button-10-failed note=05104176d45650fd items=5c0773ed12c790bb
-page/uk/Monitors/error/button-10-done note=8f448703d4e4f357 items=245087b78e25a9f8
-page/uk/Monitors/error/button-11-failed note=200ba1e8d4cfc250 items=d4c6a9d4dd151a48
-page/uk/Monitors/error/button-11-done note=bbf5695af8d6cba8 items=c622e8a2cdeb0c4b
-page/uk/Monitors/error/button-12-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-12-done note=0475b0471dac28a3 items=d46b0e071cebb044
-page/uk/Monitors/error/button-13-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-13-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-14-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-14-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-15-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-15-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-16-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-16-done note=8c37d029ce7407a9 items=b7fee3fdc3469df5
-page/uk/Monitors/error/button-17-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-17-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-18-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-18-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-19-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-19-done note=8c37d029ce7407a9 items=b7fee3fdc3469df5
-page/uk/Monitors/error/button-20-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-20-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-21-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-21-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-22-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-22-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-23-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-23-done note=8c37d029ce7407a9 items=b7fee3fdc3469df5
-page/uk/Monitors/error/button-24-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-24-done note=bd4439dbb644cb50 items=5871f8f3704b2334
-page/uk/Monitors/error/button-25-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-25-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-26-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-26-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-27-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-27-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-28-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-28-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-29-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-29-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-30-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-30-done note=314b097fd2c1ed4c items=6194a13b94fb4b60
-page/uk/Monitors/error/button-31-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-31-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-32-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-32-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-33-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-33-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-34-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-34-done note=11da309ae5398748 items=53018703cea99dc2
-page/uk/Monitors/error/button-35-failed note=7426a6d269e368b6 items=e2f42a1e1ebbf021
-page/uk/Monitors/error/button-35-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-36-failed note=27c83bf354d218f1 items=6db24e1a0bf2addc
-page/uk/Monitors/error/button-36-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-37-failed note=27c83bf354d218f1 items=6db24e1a0bf2addc
-page/uk/Monitors/error/button-37-done note=653ddddb70029a69 items=eff0cf78bac076e7
-page/uk/Monitors/error/button-38-failed note=27c83bf354d218f1 items=6db24e1a0bf2addc
-page/uk/Monitors/error/button-38-done note=653ddddb70029a69 items=eff0cf78bac076e7
+page/uk/Monitors/bottom-waiting note=7a76f7bedb6a902b items=d3f38db9f9caac51
+page/uk/Monitors/bottom-done note=4cf4aa06ad9db828 items=9d0a6943766d7cd3
+page/uk/Monitors/bottom-failed note=4f3941a1c936e18c items=e38b87b4f275b21e
+page/uk/Monitors/bottom-info note=66bf8714843fc90f items=9deb91144fe10c28
+page/uk/Monitors/button-0-failed note=160608b453237549 items=686b07f5da094db5
+page/uk/Monitors/button-0-done note=0a5ce38114fea127 items=5ce93db41a32c025
+page/uk/Monitors/button-1-failed note=fbe5ccca6fbd4ac1 items=86948d38ee94e5df
+page/uk/Monitors/button-1-done note=1a4b2e62f75931b2 items=93c6dc8849725e9a
+page/uk/Monitors/button-2-failed note=78ee291f0bb13e3c items=c681def73dc03c14
+page/uk/Monitors/button-2-done note=572ebfe9fcf6789a items=8edf8b67f32b64ed
+page/uk/Monitors/button-3-failed note=05104176d45650fd items=c423125372440c97
+page/uk/Monitors/button-3-done note=da46be62acea41c2 items=82e49314ab07bc5c
+page/uk/Monitors/button-4-failed note=05104176d45650fd items=c423125372440c97
+page/uk/Monitors/button-4-done note=b6a44687b1bb22f3 items=5d3d184095b2a41f
+page/uk/Monitors/button-5-failed note=05104176d45650fd items=c423125372440c97
+page/uk/Monitors/button-5-done note=b6a44687b1bb22f3 items=5d3d184095b2a41f
+page/uk/Monitors/button-6-failed note=6bbdd8782c1759df items=67813c584eb629b7
+page/uk/Monitors/button-6-done note=b27573e8b9480a54 items=05853977642a81c5
+page/uk/Monitors/button-7-failed note=6bbdd8782c1759df items=67813c584eb629b7
+page/uk/Monitors/button-7-done note=b27573e8b9480a54 items=05853977642a81c5
+page/uk/Monitors/button-8-failed note=05104176d45650fd items=c423125372440c97
+page/uk/Monitors/button-8-done note=b6a44687b1bb22f3 items=5d3d184095b2a41f
+page/uk/Monitors/button-9-failed note=6bbdd8782c1759df items=67813c584eb629b7
+page/uk/Monitors/button-9-done note=8316c1005552b7a8 items=9a9052edc15eb1f9
+page/uk/Monitors/button-10-failed note=6bbdd8782c1759df items=67813c584eb629b7
+page/uk/Monitors/button-10-done note=b27573e8b9480a54 items=05853977642a81c5
+page/uk/Monitors/button-11-failed note=200ba1e8d4cfc250 items=db643b1b6bfb0efd
+page/uk/Monitors/button-11-done note=bbf5695af8d6cba8 items=dffde14cc2425fed
+page/uk/Monitors/button-12-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-12-done note=0475b0471dac28a3 items=2b8f30a217d3a720
+page/uk/Monitors/button-13-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-13-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-14-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-14-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-15-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-15-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-16-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-16-done note=8c37d029ce7407a9 items=b2f509251672e77c
+page/uk/Monitors/button-17-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-17-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-18-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-18-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-19-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-19-done note=8c37d029ce7407a9 items=b2f509251672e77c
+page/uk/Monitors/button-20-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-20-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-21-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-21-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-22-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-22-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-23-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-23-done note=8c37d029ce7407a9 items=b2f509251672e77c
+page/uk/Monitors/button-24-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-24-done note=bd4439dbb644cb50 items=2bf550d93d8c3e3f
+page/uk/Monitors/button-25-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-25-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-26-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-26-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-27-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-27-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-28-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-28-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-29-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-29-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-30-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-30-done note=314b097fd2c1ed4c items=da4f2d468e101ce9
+page/uk/Monitors/button-31-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-31-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-32-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-32-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-33-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-33-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-34-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-34-done note=11da309ae5398748 items=ff8c55e5d5793974
+page/uk/Monitors/button-35-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-35-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-36-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-36-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-37-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-37-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/button-38-failed note=7426a6d269e368b6 items=a286f66ede587bfb
+page/uk/Monitors/button-38-done note=653ddddb70029a69 items=39b1e63d1a6000cf
+page/uk/Monitors/error/bottom-waiting note=13742f7f9f272b86 items=db3c632e712c6fbc
+page/uk/Monitors/error/bottom-done note=9cd65d2903b2e4de items=885dfa4ff89bc20e
+page/uk/Monitors/error/bottom-failed note=27c83bf354d218f1 items=9493d7bb2d726031
+page/uk/Monitors/error/bottom-info note=d5937203cd067a38 items=e8224e9ee4a1f6d6
+page/uk/Monitors/error/button-0-failed note=160608b453237549 items=ea7af4b9d07e0588
+page/uk/Monitors/error/button-0-done note=0a5ce38114fea127 items=a0a74dbd414aa037
+page/uk/Monitors/error/button-1-failed note=fbe5ccca6fbd4ac1 items=246ed5e163a8a391
+page/uk/Monitors/error/button-1-done note=1a4b2e62f75931b2 items=70c057faf32202d8
+page/uk/Monitors/error/button-2-failed note=78ee291f0bb13e3c items=366fd337e5e09728
+page/uk/Monitors/error/button-2-done note=572ebfe9fcf6789a items=af202cb6fd8407e9
+page/uk/Monitors/error/button-3-failed note=05104176d45650fd items=f401f102722ce82a
+page/uk/Monitors/error/button-3-done note=da46be62acea41c2 items=f8ab3d7fb51e7fd8
+page/uk/Monitors/error/button-4-failed note=05104176d45650fd items=f401f102722ce82a
+page/uk/Monitors/error/button-4-done note=b6a44687b1bb22f3 items=71847693ee8f7171
+page/uk/Monitors/error/button-5-failed note=05104176d45650fd items=f401f102722ce82a
+page/uk/Monitors/error/button-5-done note=b6a44687b1bb22f3 items=71847693ee8f7171
+page/uk/Monitors/error/button-6-failed note=6bbdd8782c1759df items=23904a99f6b3aa54
+page/uk/Monitors/error/button-6-done note=b27573e8b9480a54 items=5ae97f88458cf7d5
+page/uk/Monitors/error/button-7-failed note=6bbdd8782c1759df items=23904a99f6b3aa54
+page/uk/Monitors/error/button-7-done note=b27573e8b9480a54 items=5ae97f88458cf7d5
+page/uk/Monitors/error/button-8-failed note=05104176d45650fd items=f401f102722ce82a
+page/uk/Monitors/error/button-8-done note=b6a44687b1bb22f3 items=71847693ee8f7171
+page/uk/Monitors/error/button-9-failed note=05104176d45650fd items=f401f102722ce82a
+page/uk/Monitors/error/button-9-done note=8f448703d4e4f357 items=5a6f2723d42d0938
+page/uk/Monitors/error/button-10-failed note=05104176d45650fd items=f401f102722ce82a
+page/uk/Monitors/error/button-10-done note=8f448703d4e4f357 items=5a6f2723d42d0938
+page/uk/Monitors/error/button-11-failed note=200ba1e8d4cfc250 items=f43fc07c0a861d08
+page/uk/Monitors/error/button-11-done note=bbf5695af8d6cba8 items=805fe193301a5c4c
+page/uk/Monitors/error/button-12-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-12-done note=0475b0471dac28a3 items=be62e23069906439
+page/uk/Monitors/error/button-13-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-13-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-14-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-14-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-15-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-15-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-16-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-16-done note=8c37d029ce7407a9 items=838237c32431fa32
+page/uk/Monitors/error/button-17-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-17-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-18-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-18-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-19-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-19-done note=8c37d029ce7407a9 items=838237c32431fa32
+page/uk/Monitors/error/button-20-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-20-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-21-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-21-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-22-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-22-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-23-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-23-done note=8c37d029ce7407a9 items=838237c32431fa32
+page/uk/Monitors/error/button-24-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-24-done note=bd4439dbb644cb50 items=c436c8f907c71aee
+page/uk/Monitors/error/button-25-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-25-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-26-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-26-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-27-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-27-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-28-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-28-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-29-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-29-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-30-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-30-done note=314b097fd2c1ed4c items=9e16e0aac917d5ff
+page/uk/Monitors/error/button-31-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-31-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-32-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-32-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-33-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-33-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-34-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-34-done note=11da309ae5398748 items=3e650287fcbfec7d
+page/uk/Monitors/error/button-35-failed note=7426a6d269e368b6 items=8103a1db55e684e5
+page/uk/Monitors/error/button-35-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-36-failed note=27c83bf354d218f1 items=9493d7bb2d726031
+page/uk/Monitors/error/button-36-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-37-failed note=27c83bf354d218f1 items=9493d7bb2d726031
+page/uk/Monitors/error/button-37-done note=653ddddb70029a69 items=dd8a19c440ef111e
+page/uk/Monitors/error/button-38-failed note=27c83bf354d218f1 items=9493d7bb2d726031
+page/uk/Monitors/error/button-38-done note=653ddddb70029a69 items=dd8a19c440ef111e
 page/uk/Settings(Look)/bottom-waiting note=d9e02e18d2abc680 items=b13c76cc54649581
 page/uk/Settings(Look)/bottom-done note=03ca90c722a50c83 items=72a3d82e26f85ed5
 page/uk/Settings(Look)/bottom-failed note=5aa4dadd92897431 items=d694f3b4bae3c94a
@@ -1015,66 +1028,78 @@ page/uk/Settings(Look)/error/button-17-failed note=13c993d012fc1900 items=ff806f
 page/uk/Settings(Look)/error/button-17-done note=aaa8cc3abe5c301c items=28fd59da4bb5b6b0
 page/uk/Settings(Look)/error/button-18-failed note=13c993d012fc1900 items=ff806f3b9c6a5ceb
 page/uk/Settings(Look)/error/button-18-done note=8e2c297bdb0e8d53 items=9ed5a8e12c68948b
-page/uk/Settings(Controls)/bottom-waiting note=7a76f7bedb6a902b items=1551b1e62bb612f8
-page/uk/Settings(Controls)/bottom-done note=4cf4aa06ad9db828 items=02afb4f0cf8dc3ca
-page/uk/Settings(Controls)/bottom-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/bottom-info note=66bf8714843fc90f items=f55f0c1edcb2ced7
-page/uk/Settings(Controls)/button-0-failed note=d9c7aac915b6f22d items=63e1436499a8e997
-page/uk/Settings(Controls)/button-0-done note=a1e7807d4e31f17e items=64bc30dcf8819a81
-page/uk/Settings(Controls)/button-1-failed note=d9c7aac915b6f22d items=63e1436499a8e997
-page/uk/Settings(Controls)/button-1-done note=75f0d36242cc6a9b items=8635901a89e85e4b
-page/uk/Settings(Controls)/button-2-failed note=d9c7aac915b6f22d items=63e1436499a8e997
-page/uk/Settings(Controls)/button-2-done note=ca4928d8f1b3e7d6 items=3935a5a8d31af1c4
-page/uk/Settings(Controls)/button-3-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-3-done note=e958fa5e278551b3 items=121c10a83785ab39
-page/uk/Settings(Controls)/button-4-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-4-done note=e958fa5e278551b3 items=121c10a83785ab39
-page/uk/Settings(Controls)/button-5-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-5-done note=35ea9ed35406538f items=933d9e36d5bc53dd
-page/uk/Settings(Controls)/button-6-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-6-done note=26836bb35a1c8746 items=2010fbafbcd3e1e9
-page/uk/Settings(Controls)/button-7-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-7-done note=35ea9ed35406538f items=eb670a0ee727c264
-page/uk/Settings(Controls)/button-8-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-8-done note=26836bb35a1c8746 items=1e3dba66e9ae50da
-page/uk/Settings(Controls)/button-9-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-9-done note=35ea9ed35406538f items=eb670a0ee727c264
-page/uk/Settings(Controls)/button-10-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-10-done note=26836bb35a1c8746 items=1e3dba66e9ae50da
-page/uk/Settings(Controls)/button-11-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-11-done note=9530044ee3ded3c6 items=e3a173554bba8836
-page/uk/Settings(Controls)/button-12-failed note=a8f106abf9cfbf02 items=12a369d86d40d1e3
-page/uk/Settings(Controls)/button-12-done note=f9928de10b21e0e5 items=2f275672e7db8a9a
-page/uk/Settings(Controls)/error/bottom-waiting note=d3f92500a19f5086 items=61a90453e7a7d3ca
-page/uk/Settings(Controls)/error/bottom-done note=f3ff15f5b195b685 items=251a06b1332b9c96
-page/uk/Settings(Controls)/error/bottom-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/bottom-info note=e6899dbe219b1d9d items=8688f6b57becd064
-page/uk/Settings(Controls)/error/button-0-failed note=d9c7aac915b6f22d items=4b5ef593d236db40
-page/uk/Settings(Controls)/error/button-0-done note=a1e7807d4e31f17e items=1cc54bf0e788a6ee
-page/uk/Settings(Controls)/error/button-1-failed note=d9c7aac915b6f22d items=4b5ef593d236db40
-page/uk/Settings(Controls)/error/button-1-done note=75f0d36242cc6a9b items=dbf0bddb5d6d7327
-page/uk/Settings(Controls)/error/button-2-failed note=d9c7aac915b6f22d items=4b5ef593d236db40
-page/uk/Settings(Controls)/error/button-2-done note=ca4928d8f1b3e7d6 items=99626e28ad53ff83
-page/uk/Settings(Controls)/error/button-3-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-3-done note=e958fa5e278551b3 items=a45f052a58b0df9d
-page/uk/Settings(Controls)/error/button-4-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-4-done note=e958fa5e278551b3 items=a45f052a58b0df9d
-page/uk/Settings(Controls)/error/button-5-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-5-done note=35ea9ed35406538f items=27a14072d9c189b5
-page/uk/Settings(Controls)/error/button-6-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-6-done note=26836bb35a1c8746 items=7d3ecd6635185ffc
-page/uk/Settings(Controls)/error/button-7-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-7-done note=35ea9ed35406538f items=0dbc492b2b68644b
-page/uk/Settings(Controls)/error/button-8-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-8-done note=26836bb35a1c8746 items=abbe5413b31482bd
-page/uk/Settings(Controls)/error/button-9-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-9-done note=35ea9ed35406538f items=0dbc492b2b68644b
-page/uk/Settings(Controls)/error/button-10-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-10-done note=26836bb35a1c8746 items=abbe5413b31482bd
-page/uk/Settings(Controls)/error/button-11-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-11-done note=35ea9ed35406538f items=0dbc492b2b68644b
-page/uk/Settings(Controls)/error/button-12-failed note=a8f106abf9cfbf02 items=5f50e08ea8462e6c
-page/uk/Settings(Controls)/error/button-12-done note=26836bb35a1c8746 items=abbe5413b31482bd
+page/uk/Settings(Controls)/bottom-waiting note=7a76f7bedb6a902b items=af714ed139d69708
+page/uk/Settings(Controls)/bottom-done note=4cf4aa06ad9db828 items=762db549669ed563
+page/uk/Settings(Controls)/bottom-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/bottom-info note=66bf8714843fc90f items=4719a86c43dcada0
+page/uk/Settings(Controls)/button-0-failed note=6502a45f157adae5 items=c677d8a5abb72b04
+page/uk/Settings(Controls)/button-0-done note=86f1d1f393523d13 items=caf952f933cbdd50
+page/uk/Settings(Controls)/button-1-failed note=6502a45f157adae5 items=c677d8a5abb72b04
+page/uk/Settings(Controls)/button-1-done note=75f0d36242cc6a9b items=c94a80b4192a62a7
+page/uk/Settings(Controls)/button-2-failed note=6502a45f157adae5 items=c677d8a5abb72b04
+page/uk/Settings(Controls)/button-2-done note=ca4928d8f1b3e7d6 items=4255f9d03e1c5f7c
+page/uk/Settings(Controls)/button-3-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-3-done note=df83a919b24602bb items=a286643e8e279ee3
+page/uk/Settings(Controls)/button-4-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-4-done note=df83a919b24602bb items=a286643e8e279ee3
+page/uk/Settings(Controls)/button-5-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-5-done note=df83a919b24602bb items=a286643e8e279ee3
+page/uk/Settings(Controls)/button-6-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-6-done note=df83a919b24602bb items=a286643e8e279ee3
+page/uk/Settings(Controls)/button-7-failed note=2459a7cefac5b3a6 items=39170aa16789eaa1
+page/uk/Settings(Controls)/button-7-done note=4b73e89cfe81a7c8 items=96d80776d1e2cc9e
+page/uk/Settings(Controls)/button-8-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-8-done note=35ea9ed35406538f items=1c1b6168795942b1
+page/uk/Settings(Controls)/button-9-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-9-done note=26836bb35a1c8746 items=31da52156f98c27c
+page/uk/Settings(Controls)/button-10-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-10-done note=35ea9ed35406538f items=64a3b40cd692d82e
+page/uk/Settings(Controls)/button-11-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-11-done note=26836bb35a1c8746 items=a010575d542c1ebd
+page/uk/Settings(Controls)/button-12-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-12-done note=35ea9ed35406538f items=64a3b40cd692d82e
+page/uk/Settings(Controls)/button-13-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-13-done note=26836bb35a1c8746 items=a010575d542c1ebd
+page/uk/Settings(Controls)/button-14-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-14-done note=9530044ee3ded3c6 items=8a57082af37ff059
+page/uk/Settings(Controls)/button-15-failed note=184daa2ae4105d0c items=6d5b66596384dd50
+page/uk/Settings(Controls)/button-15-done note=f9928de10b21e0e5 items=63a988b705708a02
+page/uk/Settings(Controls)/error/bottom-waiting note=d3f92500a19f5086 items=c2c4ca57f7b5454c
+page/uk/Settings(Controls)/error/bottom-done note=f3ff15f5b195b685 items=5f709206c1eb2625
+page/uk/Settings(Controls)/error/bottom-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/bottom-info note=e6899dbe219b1d9d items=8e636d5f10d857ff
+page/uk/Settings(Controls)/error/button-0-failed note=6502a45f157adae5 items=01e5091abe752335
+page/uk/Settings(Controls)/error/button-0-done note=86f1d1f393523d13 items=eb3863aad31ebd9a
+page/uk/Settings(Controls)/error/button-1-failed note=6502a45f157adae5 items=01e5091abe752335
+page/uk/Settings(Controls)/error/button-1-done note=75f0d36242cc6a9b items=a44bd7670f522f51
+page/uk/Settings(Controls)/error/button-2-failed note=6502a45f157adae5 items=01e5091abe752335
+page/uk/Settings(Controls)/error/button-2-done note=ca4928d8f1b3e7d6 items=a7ad7a8c5d5b39cb
+page/uk/Settings(Controls)/error/button-3-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-3-done note=df83a919b24602bb items=61cd50516c587d5c
+page/uk/Settings(Controls)/error/button-4-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-4-done note=df83a919b24602bb items=61cd50516c587d5c
+page/uk/Settings(Controls)/error/button-5-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-5-done note=df83a919b24602bb items=61cd50516c587d5c
+page/uk/Settings(Controls)/error/button-6-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-6-done note=df83a919b24602bb items=61cd50516c587d5c
+page/uk/Settings(Controls)/error/button-7-failed note=2459a7cefac5b3a6 items=13bc0fc2133a6c8b
+page/uk/Settings(Controls)/error/button-7-done note=4b73e89cfe81a7c8 items=3348103834ff42a5
+page/uk/Settings(Controls)/error/button-8-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-8-done note=35ea9ed35406538f items=72111adef6adaa53
+page/uk/Settings(Controls)/error/button-9-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-9-done note=26836bb35a1c8746 items=7329e2d426be6541
+page/uk/Settings(Controls)/error/button-10-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-10-done note=35ea9ed35406538f items=8f6a04fb76ec8b95
+page/uk/Settings(Controls)/error/button-11-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-11-done note=26836bb35a1c8746 items=d075a824125f48cb
+page/uk/Settings(Controls)/error/button-12-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-12-done note=35ea9ed35406538f items=8f6a04fb76ec8b95
+page/uk/Settings(Controls)/error/button-13-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-13-done note=26836bb35a1c8746 items=d075a824125f48cb
+page/uk/Settings(Controls)/error/button-14-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-14-done note=35ea9ed35406538f items=8f6a04fb76ec8b95
+page/uk/Settings(Controls)/error/button-15-failed note=184daa2ae4105d0c items=80d40422ed6d0f5c
+page/uk/Settings(Controls)/error/button-15-done note=26836bb35a1c8746 items=d075a824125f48cb
 page/uk/Settings(Sound)/bottom-waiting note=7a76f7bedb6a902b items=108aaf4312e7824b
 page/uk/Settings(Sound)/bottom-done note=4cf4aa06ad9db828 items=f8d0810893bfdf09
 page/uk/Settings(Sound)/bottom-failed note=4f3941a1c936e18c items=1e87847b9364cd32
@@ -1351,66 +1376,66 @@ page/en/Quick/error/button-6-failed note=28dec7feed2a3a94 items=ac7e8d43bb98dfb6
 page/en/Quick/error/button-6-done note=83e8c92690e911f2 items=49de3f59f42811fe
 page/en/Quick/error/button-9-failed note=010f4c64013a6007 items=b758fff6d24665ae
 page/en/Quick/error/button-9-done note=940179f103e97d7e items=2c57c3595ec846b9
-page/en/Monitors/bottom-waiting note=92d20f75797412ff items=cc9d3f5dfbcec0b6
-page/en/Monitors/bottom-done note=a158e8881c27e3b9 items=d6e68bd02ac33ca8
-page/en/Monitors/bottom-failed note=09bc0ff41439ab17 items=93597c1dbce4540e
-page/en/Monitors/bottom-info note=ecbe97dda0a8dede items=ca4dda14bb91f637
-page/en/Monitors/button-0-failed note=39e700499e99f5e3 items=4550d0d77225cb60
-page/en/Monitors/button-0-done note=e4f429951645cacf items=a9e89331ce5ffceb
-page/en/Monitors/button-3-failed note=fa206d105b23c28a items=b62ea7b3e14eaa7a
-page/en/Monitors/button-3-done note=e4b6b79c58efc9cd items=164ac11b8eac16e6
-page/en/Monitors/button-6-failed note=d0983f32f2fe7954 items=15f495a1cc5c6e55
-page/en/Monitors/button-6-done note=918bcda74ed9f289 items=97bb11a7eed3d056
-page/en/Monitors/button-9-failed note=d0983f32f2fe7954 items=15f495a1cc5c6e55
-page/en/Monitors/button-9-done note=918bcda74ed9f289 items=97bb11a7eed3d056
-page/en/Monitors/button-12-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-12-done note=ae8551bb8cea1c7e items=bf7e0fd910910fe3
-page/en/Monitors/button-15-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-15-done note=ae8551bb8cea1c7e items=bf7e0fd910910fe3
-page/en/Monitors/button-18-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-18-done note=ae8551bb8cea1c7e items=bf7e0fd910910fe3
-page/en/Monitors/button-21-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-21-done note=ae8551bb8cea1c7e items=bf7e0fd910910fe3
-page/en/Monitors/button-24-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-24-done note=ae8551bb8cea1c7e items=bf7e0fd910910fe3
-page/en/Monitors/button-27-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-27-done note=e1b0dc7c818ff5e5 items=1a6056bc96441776
-page/en/Monitors/button-30-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-30-done note=e1b0dc7c818ff5e5 items=1a6056bc96441776
-page/en/Monitors/button-33-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-33-done note=e1b0dc7c818ff5e5 items=1a6056bc96441776
-page/en/Monitors/button-36-failed note=1f641edb2db940cf items=f7ce92831a27ddf1
-page/en/Monitors/button-36-done note=e1b0dc7c818ff5e5 items=1a6056bc96441776
-page/en/Monitors/error/bottom-waiting note=6d1d688c5b23857f items=7a231387d50b253a
-page/en/Monitors/error/bottom-done note=3bbc574bb0af3a42 items=cc4ba5cf48d8335b
-page/en/Monitors/error/bottom-failed note=3e74f39032ea0690 items=8cc5d585d4aec7e9
-page/en/Monitors/error/bottom-info note=4c4f1992f23a55ec items=5b7aadfa1c7e6857
-page/en/Monitors/error/button-0-failed note=39e700499e99f5e3 items=aae43698e8c1a43d
-page/en/Monitors/error/button-0-done note=e4f429951645cacf items=02209e456dc0f51d
-page/en/Monitors/error/button-3-failed note=fa206d105b23c28a items=f3ed186a9b4cc3c3
-page/en/Monitors/error/button-3-done note=e4b6b79c58efc9cd items=538e33bc0f0cf07c
-page/en/Monitors/error/button-6-failed note=d0983f32f2fe7954 items=adb3867db96baea8
-page/en/Monitors/error/button-6-done note=918bcda74ed9f289 items=31b4f4d42688c4a1
-page/en/Monitors/error/button-9-failed note=fa206d105b23c28a items=f3ed186a9b4cc3c3
-page/en/Monitors/error/button-9-done note=d46895c34d1fdc58 items=0f35dcbc20b23e6e
-page/en/Monitors/error/button-12-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-12-done note=ae8551bb8cea1c7e items=bda0e0eea1389a50
-page/en/Monitors/error/button-15-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-15-done note=ae8551bb8cea1c7e items=bda0e0eea1389a50
-page/en/Monitors/error/button-18-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-18-done note=ae8551bb8cea1c7e items=bda0e0eea1389a50
-page/en/Monitors/error/button-21-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-21-done note=ae8551bb8cea1c7e items=bda0e0eea1389a50
-page/en/Monitors/error/button-24-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-24-done note=ae8551bb8cea1c7e items=bda0e0eea1389a50
-page/en/Monitors/error/button-27-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-27-done note=e1b0dc7c818ff5e5 items=f5519bc25a6fcb93
-page/en/Monitors/error/button-30-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-30-done note=e1b0dc7c818ff5e5 items=f5519bc25a6fcb93
-page/en/Monitors/error/button-33-failed note=1f641edb2db940cf items=d70861b5bde9174a
-page/en/Monitors/error/button-33-done note=e1b0dc7c818ff5e5 items=f5519bc25a6fcb93
-page/en/Monitors/error/button-36-failed note=3e74f39032ea0690 items=8cc5d585d4aec7e9
-page/en/Monitors/error/button-36-done note=e1b0dc7c818ff5e5 items=f5519bc25a6fcb93
+page/en/Monitors/bottom-waiting note=92d20f75797412ff items=fc126fb5217ebee6
+page/en/Monitors/bottom-done note=a158e8881c27e3b9 items=8d9f9615f0b7bbbc
+page/en/Monitors/bottom-failed note=09bc0ff41439ab17 items=642aa521b6e08199
+page/en/Monitors/bottom-info note=ecbe97dda0a8dede items=4e458a99306f782a
+page/en/Monitors/button-0-failed note=39e700499e99f5e3 items=51d5723b41855a71
+page/en/Monitors/button-0-done note=e4f429951645cacf items=4a95c876b307e8b1
+page/en/Monitors/button-3-failed note=fa206d105b23c28a items=c4cc0dd0fcb62222
+page/en/Monitors/button-3-done note=e4b6b79c58efc9cd items=b6f22f567486229d
+page/en/Monitors/button-6-failed note=d0983f32f2fe7954 items=6a2b96adae0140d9
+page/en/Monitors/button-6-done note=918bcda74ed9f289 items=24039260ae6bff27
+page/en/Monitors/button-9-failed note=d0983f32f2fe7954 items=6a2b96adae0140d9
+page/en/Monitors/button-9-done note=918bcda74ed9f289 items=24039260ae6bff27
+page/en/Monitors/button-12-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-12-done note=ae8551bb8cea1c7e items=9a3261c9c28405e9
+page/en/Monitors/button-15-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-15-done note=ae8551bb8cea1c7e items=9a3261c9c28405e9
+page/en/Monitors/button-18-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-18-done note=ae8551bb8cea1c7e items=9a3261c9c28405e9
+page/en/Monitors/button-21-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-21-done note=ae8551bb8cea1c7e items=9a3261c9c28405e9
+page/en/Monitors/button-24-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-24-done note=ae8551bb8cea1c7e items=9a3261c9c28405e9
+page/en/Monitors/button-27-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-27-done note=e1b0dc7c818ff5e5 items=c2a9c010916e1a6b
+page/en/Monitors/button-30-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-30-done note=e1b0dc7c818ff5e5 items=c2a9c010916e1a6b
+page/en/Monitors/button-33-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-33-done note=e1b0dc7c818ff5e5 items=c2a9c010916e1a6b
+page/en/Monitors/button-36-failed note=1f641edb2db940cf items=f6981fd04d4aee33
+page/en/Monitors/button-36-done note=e1b0dc7c818ff5e5 items=c2a9c010916e1a6b
+page/en/Monitors/error/bottom-waiting note=6d1d688c5b23857f items=ac76c530e64bf076
+page/en/Monitors/error/bottom-done note=3bbc574bb0af3a42 items=4ca646cbc31854ce
+page/en/Monitors/error/bottom-failed note=3e74f39032ea0690 items=e3f26166897efbc5
+page/en/Monitors/error/bottom-info note=4c4f1992f23a55ec items=a470b7b05d81310e
+page/en/Monitors/error/button-0-failed note=39e700499e99f5e3 items=0759728f8bbb50b5
+page/en/Monitors/error/button-0-done note=e4f429951645cacf items=ef437045f408d7ef
+page/en/Monitors/error/button-3-failed note=fa206d105b23c28a items=88d5fa97e671075d
+page/en/Monitors/error/button-3-done note=e4b6b79c58efc9cd items=768892e990bbc10a
+page/en/Monitors/error/button-6-failed note=d0983f32f2fe7954 items=05c9ebe0e48f9388
+page/en/Monitors/error/button-6-done note=918bcda74ed9f289 items=818970e51296bcdb
+page/en/Monitors/error/button-9-failed note=fa206d105b23c28a items=88d5fa97e671075d
+page/en/Monitors/error/button-9-done note=d46895c34d1fdc58 items=7f42adea6ac49fdc
+page/en/Monitors/error/button-12-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-12-done note=ae8551bb8cea1c7e items=826f141234f07e0d
+page/en/Monitors/error/button-15-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-15-done note=ae8551bb8cea1c7e items=826f141234f07e0d
+page/en/Monitors/error/button-18-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-18-done note=ae8551bb8cea1c7e items=826f141234f07e0d
+page/en/Monitors/error/button-21-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-21-done note=ae8551bb8cea1c7e items=826f141234f07e0d
+page/en/Monitors/error/button-24-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-24-done note=ae8551bb8cea1c7e items=826f141234f07e0d
+page/en/Monitors/error/button-27-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-27-done note=e1b0dc7c818ff5e5 items=95467d7db2d22a4a
+page/en/Monitors/error/button-30-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-30-done note=e1b0dc7c818ff5e5 items=95467d7db2d22a4a
+page/en/Monitors/error/button-33-failed note=1f641edb2db940cf items=44953cecd7f9730e
+page/en/Monitors/error/button-33-done note=e1b0dc7c818ff5e5 items=95467d7db2d22a4a
+page/en/Monitors/error/button-36-failed note=3e74f39032ea0690 items=e3f26166897efbc5
+page/en/Monitors/error/button-36-done note=e1b0dc7c818ff5e5 items=95467d7db2d22a4a
 page/en/Settings(Look)/bottom-waiting note=4203852a99f9f6ad items=3896e1d0944f851b
 page/en/Settings(Look)/bottom-done note=24f41c5387cacf73 items=df04d12d51fd0669
 page/en/Settings(Look)/bottom-failed note=058101316ded4d6a items=a6a494ce1cd28037
@@ -1447,34 +1472,38 @@ page/en/Settings(Look)/error/button-15-failed note=ea2455743c62cc9d items=d40885
 page/en/Settings(Look)/error/button-15-done note=8eb977228d93e8dc items=b7c6a99db16ec388
 page/en/Settings(Look)/error/button-18-failed note=ea2455743c62cc9d items=d408859c13e295f8
 page/en/Settings(Look)/error/button-18-done note=fa1639c63de5cc95 items=a0c396f1e0ca5cb2
-page/en/Settings(Controls)/bottom-waiting note=202fcfc9d47e911a items=c4da0ae78aa03527
-page/en/Settings(Controls)/bottom-done note=a158e8881c27e3b9 items=02136fa3fa4dd671
-page/en/Settings(Controls)/bottom-failed note=f1aa38a83f32b07b items=8566f06c6c6ef365
-page/en/Settings(Controls)/bottom-info note=ecbe97dda0a8dede items=499481fb83c44998
-page/en/Settings(Controls)/button-0-failed note=f1aa38a83f32b07b items=8566f06c6c6ef365
-page/en/Settings(Controls)/button-0-done note=583d15d395358170 items=477547360e0cbaa6
-page/en/Settings(Controls)/button-3-failed note=f1aa38a83f32b07b items=8566f06c6c6ef365
-page/en/Settings(Controls)/button-3-done note=d10f9a3bb2a483d6 items=9b7d3f3b20e5c8c3
-page/en/Settings(Controls)/button-6-failed note=f1aa38a83f32b07b items=8566f06c6c6ef365
-page/en/Settings(Controls)/button-6-done note=8e72454dcb3d9c03 items=93034fbd5d142af7
-page/en/Settings(Controls)/button-9-failed note=f1aa38a83f32b07b items=8566f06c6c6ef365
-page/en/Settings(Controls)/button-9-done note=31e5aff74ad3b187 items=484ee3b41569126a
-page/en/Settings(Controls)/button-12-failed note=f1aa38a83f32b07b items=8566f06c6c6ef365
-page/en/Settings(Controls)/button-12-done note=920824c21521665c items=3177317417a28b7f
-page/en/Settings(Controls)/error/bottom-waiting note=29941cacc6092f01 items=fcfcdccab2f4f33a
-page/en/Settings(Controls)/error/bottom-done note=448ab7289a984d0b items=a4d043de6b8c0000
-page/en/Settings(Controls)/error/bottom-failed note=b9972392685d1562 items=e438344cd0738586
-page/en/Settings(Controls)/error/bottom-info note=158d8639b5ba887c items=554e261876124ccb
-page/en/Settings(Controls)/error/button-0-failed note=b9972392685d1562 items=e438344cd0738586
-page/en/Settings(Controls)/error/button-0-done note=583d15d395358170 items=867a124744ce70f9
-page/en/Settings(Controls)/error/button-3-failed note=b9972392685d1562 items=e438344cd0738586
-page/en/Settings(Controls)/error/button-3-done note=d10f9a3bb2a483d6 items=1b8de96adf9296af
-page/en/Settings(Controls)/error/button-6-failed note=b9972392685d1562 items=e438344cd0738586
-page/en/Settings(Controls)/error/button-6-done note=8e72454dcb3d9c03 items=ade7642521619fd5
-page/en/Settings(Controls)/error/button-9-failed note=b9972392685d1562 items=e438344cd0738586
-page/en/Settings(Controls)/error/button-9-done note=31e5aff74ad3b187 items=45725bd6f9e55161
-page/en/Settings(Controls)/error/button-12-failed note=b9972392685d1562 items=e438344cd0738586
-page/en/Settings(Controls)/error/button-12-done note=8e72454dcb3d9c03 items=869657893a166e73
+page/en/Settings(Controls)/bottom-waiting note=202fcfc9d47e911a items=0a336d6eefb499eb
+page/en/Settings(Controls)/bottom-done note=a158e8881c27e3b9 items=db7c268bf46dd6b7
+page/en/Settings(Controls)/bottom-failed note=f1aa38a83f32b07b items=fa424f63519f0fc9
+page/en/Settings(Controls)/bottom-info note=ecbe97dda0a8dede items=1d8b331bcdbcf6a0
+page/en/Settings(Controls)/button-0-failed note=f1aa38a83f32b07b items=fa424f63519f0fc9
+page/en/Settings(Controls)/button-0-done note=138c45b374be58e4 items=c395b79fbc6337d0
+page/en/Settings(Controls)/button-3-failed note=f1aa38a83f32b07b items=fa424f63519f0fc9
+page/en/Settings(Controls)/button-3-done note=f39563a9c3522bb3 items=f307a1e7a46476b3
+page/en/Settings(Controls)/button-6-failed note=f1aa38a83f32b07b items=fa424f63519f0fc9
+page/en/Settings(Controls)/button-6-done note=f39563a9c3522bb3 items=f307a1e7a46476b3
+page/en/Settings(Controls)/button-9-failed note=f1aa38a83f32b07b items=fa424f63519f0fc9
+page/en/Settings(Controls)/button-9-done note=8e72454dcb3d9c03 items=a05f7d264fc30821
+page/en/Settings(Controls)/button-12-failed note=f1aa38a83f32b07b items=fa424f63519f0fc9
+page/en/Settings(Controls)/button-12-done note=31e5aff74ad3b187 items=1132d71be99d7106
+page/en/Settings(Controls)/button-15-failed note=f1aa38a83f32b07b items=fa424f63519f0fc9
+page/en/Settings(Controls)/button-15-done note=920824c21521665c items=0b6d45bcf2d8e9af
+page/en/Settings(Controls)/error/bottom-waiting note=29941cacc6092f01 items=8e57e913ff3df3af
+page/en/Settings(Controls)/error/bottom-done note=448ab7289a984d0b items=2f81b95b113e7a87
+page/en/Settings(Controls)/error/bottom-failed note=b9972392685d1562 items=5752ccaa73dc1263
+page/en/Settings(Controls)/error/bottom-info note=158d8639b5ba887c items=996f54d160352afd
+page/en/Settings(Controls)/error/button-0-failed note=b9972392685d1562 items=5752ccaa73dc1263
+page/en/Settings(Controls)/error/button-0-done note=138c45b374be58e4 items=75c384b83b7350ed
+page/en/Settings(Controls)/error/button-3-failed note=b9972392685d1562 items=5752ccaa73dc1263
+page/en/Settings(Controls)/error/button-3-done note=f39563a9c3522bb3 items=a031a56c5aa09134
+page/en/Settings(Controls)/error/button-6-failed note=b9972392685d1562 items=5752ccaa73dc1263
+page/en/Settings(Controls)/error/button-6-done note=f39563a9c3522bb3 items=a031a56c5aa09134
+page/en/Settings(Controls)/error/button-9-failed note=b9972392685d1562 items=5752ccaa73dc1263
+page/en/Settings(Controls)/error/button-9-done note=8e72454dcb3d9c03 items=e859bf368cc44a40
+page/en/Settings(Controls)/error/button-12-failed note=b9972392685d1562 items=5752ccaa73dc1263
+page/en/Settings(Controls)/error/button-12-done note=31e5aff74ad3b187 items=81d5a34bcdfe2814
+page/en/Settings(Controls)/error/button-15-failed note=b9972392685d1562 items=5752ccaa73dc1263
+page/en/Settings(Controls)/error/button-15-done note=8e72454dcb3d9c03 items=f52f114f72167c47
 page/en/Settings(Sound)/bottom-waiting note=202fcfc9d47e911a items=24a2f25fe7a718a1
 page/en/Settings(Sound)/bottom-done note=a158e8881c27e3b9 items=285633e04bfc87d5
 page/en/Settings(Sound)/bottom-failed note=09bc0ff41439ab17 items=ffe15b8033097b25
@@ -1633,66 +1662,66 @@ page/qps/Quick/error/button-6-failed note=43af42d953ec1a1a items=58acdc7c53063ff
 page/qps/Quick/error/button-6-done note=7dce8a607bf57a17 items=7316a29e4d1b063b
 page/qps/Quick/error/button-9-failed note=7f11f82bc9bfa894 items=d694b8125ce19665
 page/qps/Quick/error/button-9-done note=af88e7bf996b5f18 items=c3f73228c36001af
-page/qps/Monitors/bottom-waiting note=396ed08d7d57e34f items=80a352b82fecfa78
-page/qps/Monitors/bottom-done note=94c46b2d52e68df1 items=7ad8b4cc43171fed
-page/qps/Monitors/bottom-failed note=e149bb7d3824cbc9 items=380cc559ff9ab33b
-page/qps/Monitors/bottom-info note=05db56dffa86d2f9 items=063eb9546cdaaa87
-page/qps/Monitors/button-0-failed note=c4388a76b9d4135f items=4af57ebe86bcda4a
-page/qps/Monitors/button-0-done note=c342b8703a8e1f91 items=20bc0db0b8eb8353
-page/qps/Monitors/button-3-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-3-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-6-failed note=c648cad735a8ccf0 items=92e3c5b8842a4d92
-page/qps/Monitors/button-6-done note=8f2491ec68b87011 items=187be097bc0181ef
-page/qps/Monitors/button-9-failed note=c648cad735a8ccf0 items=92e3c5b8842a4d92
-page/qps/Monitors/button-9-done note=8f2491ec68b87011 items=187be097bc0181ef
-page/qps/Monitors/button-12-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-12-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-15-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-15-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-18-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-18-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-21-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-21-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-24-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-24-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-27-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-27-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-30-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-30-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-33-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-33-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/button-36-failed note=64c385400efa923b items=0ef780a29eadb282
-page/qps/Monitors/button-36-done note=af9eb4d818c6313c items=0944b3e792599d7b
-page/qps/Monitors/error/bottom-waiting note=08974c2219b6ab1b items=8bcb6b14ded07576
-page/qps/Monitors/error/bottom-done note=6fcd7655cf0a26fa items=80be13b0812cd498
-page/qps/Monitors/error/bottom-failed note=d688a2e231c8d4f1 items=6b4e73e8ee0588ea
-page/qps/Monitors/error/bottom-info note=702fb5586e6f1308 items=ca6f009e9cc0ebb6
-page/qps/Monitors/error/button-0-failed note=c4388a76b9d4135f items=360adaba06cdc22e
-page/qps/Monitors/error/button-0-done note=c342b8703a8e1f91 items=a9770c5647138909
-page/qps/Monitors/error/button-3-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-3-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-6-failed note=c648cad735a8ccf0 items=d58d035ce03a852c
-page/qps/Monitors/error/button-6-done note=8f2491ec68b87011 items=cdb050a90bb3a4a2
-page/qps/Monitors/error/button-9-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-9-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-12-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-12-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-15-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-15-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-18-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-18-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-21-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-21-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-24-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-24-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-27-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-27-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-30-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-30-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-33-failed note=64c385400efa923b items=7189f979028ae76e
-page/qps/Monitors/error/button-33-done note=af9eb4d818c6313c items=b570ceac94bb913a
-page/qps/Monitors/error/button-36-failed note=d688a2e231c8d4f1 items=6b4e73e8ee0588ea
-page/qps/Monitors/error/button-36-done note=1f242c64b280a036 items=f67ce0f72600309a
+page/qps/Monitors/bottom-waiting note=396ed08d7d57e34f items=e224bd8fc92993ac
+page/qps/Monitors/bottom-done note=94c46b2d52e68df1 items=ed2a37ec2c9d6f9d
+page/qps/Monitors/bottom-failed note=e149bb7d3824cbc9 items=ce68717b472663ad
+page/qps/Monitors/bottom-info note=05db56dffa86d2f9 items=2efa9f7fb4e415d6
+page/qps/Monitors/button-0-failed note=c4388a76b9d4135f items=9d31b9402ed1c1be
+page/qps/Monitors/button-0-done note=c342b8703a8e1f91 items=0f4f2953bd0fdcbc
+page/qps/Monitors/button-3-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-3-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-6-failed note=c648cad735a8ccf0 items=e533c0ceeea5e889
+page/qps/Monitors/button-6-done note=8f2491ec68b87011 items=6d74a7e0ee31d623
+page/qps/Monitors/button-9-failed note=c648cad735a8ccf0 items=e533c0ceeea5e889
+page/qps/Monitors/button-9-done note=8f2491ec68b87011 items=6d74a7e0ee31d623
+page/qps/Monitors/button-12-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-12-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-15-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-15-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-18-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-18-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-21-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-21-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-24-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-24-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-27-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-27-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-30-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-30-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-33-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-33-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/button-36-failed note=64c385400efa923b items=3875d2a49012ef60
+page/qps/Monitors/button-36-done note=af9eb4d818c6313c items=c42948010a5b4ad5
+page/qps/Monitors/error/bottom-waiting note=08974c2219b6ab1b items=ca6a49b3811f49f2
+page/qps/Monitors/error/bottom-done note=6fcd7655cf0a26fa items=0ccfbacb9cf0d7d6
+page/qps/Monitors/error/bottom-failed note=d688a2e231c8d4f1 items=599cec301e91cacf
+page/qps/Monitors/error/bottom-info note=702fb5586e6f1308 items=2bf95de1dc149479
+page/qps/Monitors/error/button-0-failed note=c4388a76b9d4135f items=179d822e80526ce9
+page/qps/Monitors/error/button-0-done note=c342b8703a8e1f91 items=05e44ea61d00ded6
+page/qps/Monitors/error/button-3-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-3-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-6-failed note=c648cad735a8ccf0 items=b51e57afc55cbdaf
+page/qps/Monitors/error/button-6-done note=8f2491ec68b87011 items=08c40ea6dfacff4d
+page/qps/Monitors/error/button-9-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-9-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-12-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-12-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-15-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-15-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-18-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-18-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-21-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-21-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-24-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-24-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-27-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-27-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-30-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-30-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-33-failed note=64c385400efa923b items=099236b621765af4
+page/qps/Monitors/error/button-33-done note=af9eb4d818c6313c items=aee405cbee014b50
+page/qps/Monitors/error/button-36-failed note=d688a2e231c8d4f1 items=599cec301e91cacf
+page/qps/Monitors/error/button-36-done note=1f242c64b280a036 items=e2f905ca6e72495e
 page/qps/Settings(Look)/bottom-waiting note=8f08ec515a1b532d items=5d509dd6ea704140
 page/qps/Settings(Look)/bottom-done note=a08c269ad73e56c2 items=634142eab9ecc8b3
 page/qps/Settings(Look)/bottom-failed note=03a057aad51fb2a1 items=3ec808d23af81bb5
@@ -1729,34 +1758,38 @@ page/qps/Settings(Look)/error/button-15-failed note=e6e689621c532453 items=855bb
 page/qps/Settings(Look)/error/button-15-done note=a08c269ad73e56c2 items=b380334ef403f642
 page/qps/Settings(Look)/error/button-18-failed note=e6e689621c532453 items=855bbae79bd9258c
 page/qps/Settings(Look)/error/button-18-done note=846bc92190683a9b items=cd394e0d3592fc3a
-page/qps/Settings(Controls)/bottom-waiting note=396ed08d7d57e34f items=cc6e42686737a350
-page/qps/Settings(Controls)/bottom-done note=d2dd48480a1cbc52 items=391f6b5d0d31a8e9
-page/qps/Settings(Controls)/bottom-failed note=23942e50deb2a888 items=3a391e1a637132e0
-page/qps/Settings(Controls)/bottom-info note=05db56dffa86d2f9 items=a7488396451897ca
-page/qps/Settings(Controls)/button-0-failed note=23942e50deb2a888 items=3a391e1a637132e0
-page/qps/Settings(Controls)/button-0-done note=bc65f6e000310b02 items=a96145f14cf8331c
-page/qps/Settings(Controls)/button-3-failed note=23942e50deb2a888 items=3a391e1a637132e0
-page/qps/Settings(Controls)/button-3-done note=71d1778e53800b73 items=c459fd9f672d6f95
-page/qps/Settings(Controls)/button-6-failed note=23942e50deb2a888 items=3a391e1a637132e0
-page/qps/Settings(Controls)/button-6-done note=71d1778e53800b73 items=c459fd9f672d6f95
-page/qps/Settings(Controls)/button-9-failed note=23942e50deb2a888 items=3a391e1a637132e0
-page/qps/Settings(Controls)/button-9-done note=b4e05dba43efb981 items=7986e65c3b084cd3
-page/qps/Settings(Controls)/button-12-failed note=23942e50deb2a888 items=3a391e1a637132e0
-page/qps/Settings(Controls)/button-12-done note=91e77908f2c43b24 items=16598797cd7938cd
-page/qps/Settings(Controls)/error/bottom-waiting note=844e1b1d5b2ecbe5 items=b404e03ab10e8086
-page/qps/Settings(Controls)/error/bottom-done note=71d1778e53800b73 items=c4755b8943eea7d1
-page/qps/Settings(Controls)/error/bottom-failed note=a0b480524c246095 items=47aa87b1d3353bd0
-page/qps/Settings(Controls)/error/bottom-info note=118d4df0f6ea14d8 items=35b0f9a7f04b628e
-page/qps/Settings(Controls)/error/button-0-failed note=a0b480524c246095 items=47aa87b1d3353bd0
-page/qps/Settings(Controls)/error/button-0-done note=bc65f6e000310b02 items=9015a61c474f0611
-page/qps/Settings(Controls)/error/button-3-failed note=a0b480524c246095 items=47aa87b1d3353bd0
-page/qps/Settings(Controls)/error/button-3-done note=71d1778e53800b73 items=c4755b8943eea7d1
-page/qps/Settings(Controls)/error/button-6-failed note=a0b480524c246095 items=47aa87b1d3353bd0
-page/qps/Settings(Controls)/error/button-6-done note=71d1778e53800b73 items=c4755b8943eea7d1
-page/qps/Settings(Controls)/error/button-9-failed note=a0b480524c246095 items=47aa87b1d3353bd0
-page/qps/Settings(Controls)/error/button-9-done note=71d1778e53800b73 items=c4755b8943eea7d1
-page/qps/Settings(Controls)/error/button-12-failed note=a0b480524c246095 items=47aa87b1d3353bd0
-page/qps/Settings(Controls)/error/button-12-done note=71d1778e53800b73 items=c4755b8943eea7d1
+page/qps/Settings(Controls)/bottom-waiting note=396ed08d7d57e34f items=0b87d76217903768
+page/qps/Settings(Controls)/bottom-done note=d2dd48480a1cbc52 items=91c02328ae12d7b6
+page/qps/Settings(Controls)/bottom-failed note=23942e50deb2a888 items=ceab45b5de042849
+page/qps/Settings(Controls)/bottom-info note=05db56dffa86d2f9 items=d838599a2bf1ff60
+page/qps/Settings(Controls)/button-0-failed note=23942e50deb2a888 items=ceab45b5de042849
+page/qps/Settings(Controls)/button-0-done note=bc65f6e000310b02 items=c45d9ff3bff30746
+page/qps/Settings(Controls)/button-3-failed note=23942e50deb2a888 items=ceab45b5de042849
+page/qps/Settings(Controls)/button-3-done note=71d1778e53800b73 items=c1ef074fb9002156
+page/qps/Settings(Controls)/button-6-failed note=23942e50deb2a888 items=ceab45b5de042849
+page/qps/Settings(Controls)/button-6-done note=71d1778e53800b73 items=c1ef074fb9002156
+page/qps/Settings(Controls)/button-9-failed note=23942e50deb2a888 items=ceab45b5de042849
+page/qps/Settings(Controls)/button-9-done note=71d1778e53800b73 items=c1ef074fb9002156
+page/qps/Settings(Controls)/button-12-failed note=23942e50deb2a888 items=ceab45b5de042849
+page/qps/Settings(Controls)/button-12-done note=b4e05dba43efb981 items=e035af4ab753ae41
+page/qps/Settings(Controls)/button-15-failed note=23942e50deb2a888 items=ceab45b5de042849
+page/qps/Settings(Controls)/button-15-done note=91e77908f2c43b24 items=769b23dcb25e8a95
+page/qps/Settings(Controls)/error/bottom-waiting note=844e1b1d5b2ecbe5 items=c020dfa2ad71f0a9
+page/qps/Settings(Controls)/error/bottom-done note=71d1778e53800b73 items=efa691cd54c7d66a
+page/qps/Settings(Controls)/error/bottom-failed note=a0b480524c246095 items=6061c673baa81825
+page/qps/Settings(Controls)/error/bottom-info note=118d4df0f6ea14d8 items=b197b16be3634eef
+page/qps/Settings(Controls)/error/button-0-failed note=a0b480524c246095 items=6061c673baa81825
+page/qps/Settings(Controls)/error/button-0-done note=bc65f6e000310b02 items=0ab21e70b4fa9507
+page/qps/Settings(Controls)/error/button-3-failed note=a0b480524c246095 items=6061c673baa81825
+page/qps/Settings(Controls)/error/button-3-done note=71d1778e53800b73 items=efa691cd54c7d66a
+page/qps/Settings(Controls)/error/button-6-failed note=a0b480524c246095 items=6061c673baa81825
+page/qps/Settings(Controls)/error/button-6-done note=71d1778e53800b73 items=efa691cd54c7d66a
+page/qps/Settings(Controls)/error/button-9-failed note=a0b480524c246095 items=6061c673baa81825
+page/qps/Settings(Controls)/error/button-9-done note=71d1778e53800b73 items=efa691cd54c7d66a
+page/qps/Settings(Controls)/error/button-12-failed note=a0b480524c246095 items=6061c673baa81825
+page/qps/Settings(Controls)/error/button-12-done note=71d1778e53800b73 items=efa691cd54c7d66a
+page/qps/Settings(Controls)/error/button-15-failed note=a0b480524c246095 items=6061c673baa81825
+page/qps/Settings(Controls)/error/button-15-done note=71d1778e53800b73 items=efa691cd54c7d66a
 page/qps/Settings(Sound)/bottom-waiting note=396ed08d7d57e34f items=3efa589633231027
 page/qps/Settings(Sound)/bottom-done note=d2dd48480a1cbc52 items=279e650ad6598ca1
 page/qps/Settings(Sound)/bottom-failed note=f480b5a19a4f4145 items=ba532a8b2a96f3ec
@@ -2009,23 +2042,24 @@ pointing/uk/Quick pointed=b7fb58529f522668 hits=b6d210a349b7e707
 pointing/uk/Quick/asking pointed=49fdf60e1226260f hits=fc13639781ce58eb
 pointing/uk/Quick/five-paired hits=fc13639781ce58eb
 pointing/uk/Quick/six-monitors hits=fc13639781ce58eb
-pointing/uk/Monitors pointed=19a9d97698618173 hits=148b9fccea9c833f
-pointing/uk/Monitors/asking pointed=7d0cfd92cdfe797c hits=cda518acceb6919c
-pointing/uk/Monitors/scales-5-auto hits=f7f06130f735adee
-pointing/uk/Monitors/scales-5-fixed hits=03a1b71f3f46449e
-pointing/uk/Monitors/scales-3-auto hits=9d289820553913d5
-pointing/uk/Monitors/scales-3-fixed hits=78e04de3c85352ff
-pointing/uk/Monitors/headset-full hits=12f31fbf69601e73
-pointing/uk/Monitors/five-paired hits=cda518acceb6919c
-pointing/uk/Monitors/six-monitors pointed=e5714296532c94e0 hits=1902796401efb911
+pointing/uk/Monitors pointed=c5c73d124a482b94 hits=f15a4f55f0d3acb5
+pointing/uk/Monitors/asking pointed=da98ecacd9ff35da hits=232cc5460ab35fad
+pointing/uk/Monitors/scales-5-auto hits=00c93bd33f421047
+pointing/uk/Monitors/scales-5-fixed hits=93647398c6a988ac
+pointing/uk/Monitors/scales-3-auto hits=0ed6e010887022e0
+pointing/uk/Monitors/scales-3-fixed hits=45254323fea0715e
+pointing/uk/Monitors/curve-custom hits=4fc7ee1678f8d527
+pointing/uk/Monitors/headset-full hits=08c39b065af2385b
+pointing/uk/Monitors/five-paired hits=232cc5460ab35fad
+pointing/uk/Monitors/six-monitors pointed=99da237b25f87509 hits=9bb4b2bc5e135e55
 pointing/uk/Settings(Look) pointed=3ebc8360d06964c7 hits=3f098ff82a35561f
 pointing/uk/Settings(Look)/asking pointed=1e9649bde1616438 hits=9b0a0f6af1a3e1c0
 pointing/uk/Settings(Look)/five-paired hits=9b0a0f6af1a3e1c0
 pointing/uk/Settings(Look)/six-monitors hits=9b0a0f6af1a3e1c0
-pointing/uk/Settings(Controls) pointed=adf428072084d185 hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/asking pointed=c6f407148e6c3806 hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/five-paired hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/six-monitors hits=7bd2953c65faf460
+pointing/uk/Settings(Controls) pointed=cb299ba33b7e4461 hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/asking pointed=0f4ae27d7fa6f64c hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/five-paired hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/six-monitors hits=6538810a7074eb19
 pointing/uk/Settings(Sound) pointed=f3bed9d9da886c7c hits=6add5419936abdb3
 pointing/uk/Settings(Sound)/asking pointed=2eee36b3d05f1f70 hits=e7d98e56a9b57831
 pointing/uk/Settings(Sound)/five-paired hits=e7d98e56a9b57831
@@ -2062,7 +2096,7 @@ pointing/uk/update-pc-newer-true pointed=2a1aa2ff6bb40cf0 hits=f72ee1facf02edc0
 pointing/uk/update-pc-newer-false pointed=3bcc691cbe78992f hits=f72ee1facf02edc0
 pointing/uk/update-found pointed=e3d207eb1440d6a7 hits=6c07a2c47fa42fd7
 pointing/uk/update-keypad pointed=f840762637acdb96 hits=16aa13af86bc81e7
-pointing/uk/intro pointed=b2a5a93030fefb45 hits=cee0fd8f4edac334
+pointing/uk/intro pointed=29bafffda64c1d45 hits=7b4eed292a2d5356
 pointing/uk/offline-new-pc pointed=8f2a301e3ff53082 hits=f373ec4adb257b9d
 pointing/uk/offline-silent pointed=a63120f9fc69435d hits=b6062bf1f091e066
 pointing/uk/offline-found pointed=0c990463aa63c89b hits=6143f4597f79984b
@@ -2074,23 +2108,24 @@ pointing/en/Quick pointed=34e50616d81dc5a2 hits=b6d210a349b7e707
 pointing/en/Quick/asking hits=fc13639781ce58eb
 pointing/en/Quick/five-paired hits=fc13639781ce58eb
 pointing/en/Quick/six-monitors hits=fc13639781ce58eb
-pointing/en/Monitors pointed=28b31cba11a16344 hits=339883c9662e9709
-pointing/en/Monitors/asking hits=cf4a6b867b5df228
-pointing/en/Monitors/scales-5-auto hits=7ad68db43650b078
-pointing/en/Monitors/scales-5-fixed hits=508298194cbf5559
-pointing/en/Monitors/scales-3-auto hits=5253fc63e0348e83
-pointing/en/Monitors/scales-3-fixed hits=36b1a446082be4ac
-pointing/en/Monitors/headset-full hits=8b58bd30d1405c3c
-pointing/en/Monitors/five-paired hits=cf4a6b867b5df228
-pointing/en/Monitors/six-monitors hits=0ea09923d54ac63b
+pointing/en/Monitors pointed=d3f250d0477fa058 hits=8cb76eb0516f3ae5
+pointing/en/Monitors/asking hits=f23dd6f3c89c0b03
+pointing/en/Monitors/scales-5-auto hits=d427397089c0fd15
+pointing/en/Monitors/scales-5-fixed hits=7f0a17339d04cca9
+pointing/en/Monitors/scales-3-auto hits=190d96b94ad53f48
+pointing/en/Monitors/scales-3-fixed hits=631633bdec8ab8e5
+pointing/en/Monitors/curve-custom hits=1909b6dea40cf0e1
+pointing/en/Monitors/headset-full hits=6de08a93f1033f63
+pointing/en/Monitors/five-paired hits=f23dd6f3c89c0b03
+pointing/en/Monitors/six-monitors hits=e4a0a6d386bb5858
 pointing/en/Settings(Look) pointed=fe8ce7ecbc12acdd hits=3f098ff82a35561f
 pointing/en/Settings(Look)/asking hits=9b0a0f6af1a3e1c0
 pointing/en/Settings(Look)/five-paired hits=9b0a0f6af1a3e1c0
 pointing/en/Settings(Look)/six-monitors hits=9b0a0f6af1a3e1c0
-pointing/en/Settings(Controls) pointed=a5db5aded5fe53e0 hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/asking hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/five-paired hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/six-monitors hits=7bd2953c65faf460
+pointing/en/Settings(Controls) pointed=9b090a49ed45963d hits=6538810a7074eb19
+pointing/en/Settings(Controls)/asking hits=6538810a7074eb19
+pointing/en/Settings(Controls)/five-paired hits=6538810a7074eb19
+pointing/en/Settings(Controls)/six-monitors hits=6538810a7074eb19
 pointing/en/Settings(Sound) pointed=249c64f3a51f2159 hits=6add5419936abdb3
 pointing/en/Settings(Sound)/asking hits=e7d98e56a9b57831
 pointing/en/Settings(Sound)/five-paired hits=e7d98e56a9b57831
@@ -2127,7 +2162,7 @@ pointing/en/update-pc-newer-true pointed=25333293dd9e5bcb hits=f72ee1facf02edc0
 pointing/en/update-pc-newer-false pointed=7e548f354027baf6 hits=f72ee1facf02edc0
 pointing/en/update-found pointed=8c8a1b673f00f6ba hits=6c07a2c47fa42fd7
 pointing/en/update-keypad pointed=4370d2c4551b3b0b hits=16aa13af86bc81e7
-pointing/en/intro pointed=423a9163a8a53b02 hits=cee0fd8f4edac334
+pointing/en/intro pointed=834abd08091e9241 hits=7b4eed292a2d5356
 pointing/en/offline-new-pc pointed=2efe368303da85eb hits=d1f860f32e97a7d1
 pointing/en/offline-silent pointed=fab91a49795f3a7e hits=d1f860f32e97a7d1
 pointing/en/offline-found pointed=03e0eb012f443f6c hits=6143f4597f79984b
@@ -2154,28 +2189,33 @@ pointing/uk/Settings(Look)/rest-20 hits=ec95fe2359f96114
 pointing/uk/Settings(Look)/rest-60 hits=338f31b7c2079ab0
 pointing/uk/Settings(Look)/brightness-80 hits=b6d1dd22aeebfd35
 pointing/uk/Settings(Look)/brightness-40 hits=2c361b880dde8a28
-pointing/uk/Monitors/wall hits=148b9fccea9c833f
-pointing/uk/Monitors/overhead hits=148b9fccea9c833f
-pointing/uk/Monitors/curve-gentle hits=bd7aedd3023d3d52
-pointing/uk/Monitors/curve-strong hits=a1e9c712bbc3e95c
-pointing/uk/Monitors/no-curve hits=07fb9a6fb6a4ac3e
-pointing/uk/Settings(Controls)/hands-hidden hits=c862ad2ca461c059
-pointing/uk/Settings(Controls)/hands-control hits=93389a5b430cc15f
-pointing/uk/Settings(Controls)/no-hands hits=626d1993ce68c4d4
-pointing/uk/Settings(Controls)/drag-row hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/drag-all hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/locked hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/follow hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/no-magnet hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/gaze-mouse hits=b4b2bc4f9624d373
-pointing/uk/Settings(Controls)/mouse-can-move hits=924015878a058dbb
-pointing/uk/Settings(Controls)/large-menu hits=3a2f369e0a6af4b6
-pointing/uk/Settings(Controls)/left-handed hits=ab0d7ecf30a78234
-pointing/uk/Settings(Controls)/no-menu-button hits=b2da33f82007b573
-pointing/uk/Settings(Controls)/notifications hits=7bd2953c65faf460
-pointing/uk/Settings(Controls)/battery-saver hits=f40ca36738f40ee3
-pointing/uk/Settings(Controls)/no-display-rates hits=dfb5188cebcd8f21
-pointing/uk/Settings(Controls)/rate-72 hits=7bd2953c65faf460
+pointing/uk/Monitors/wall hits=f15a4f55f0d3acb5
+pointing/uk/Monitors/overhead hits=f15a4f55f0d3acb5
+pointing/uk/Monitors/curve-gentle hits=f15a4f55f0d3acb5
+pointing/uk/Monitors/curve-strong hits=f15a4f55f0d3acb5
+pointing/uk/Monitors/no-curve hits=bf901b14c0ba9626
+pointing/uk/Monitors/curve-custom hits=1529236935dbd03d
+pointing/uk/Monitors/curve-custom-gentle hits=1529236935dbd03d
+pointing/uk/Monitors/curve-custom-no-curve hits=bf901b14c0ba9626
+pointing/uk/Settings(Controls)/hands-hidden hits=c11098a72cfa5461
+pointing/uk/Settings(Controls)/hands-control hits=425f1c8a6045a57e
+pointing/uk/Settings(Controls)/no-hands hits=8278e9cd8ca6cd80
+pointing/uk/Settings(Controls)/drag-row hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/drag-all hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/locked hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/follow hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/no-magnet hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/gaze-mouse hits=8443cc7d010c4dbe
+pointing/uk/Settings(Controls)/mouse-can-move hits=72b086c8bc25dfd0
+pointing/uk/Settings(Controls)/large-menu hits=4e7bfb5ff80e87fe
+pointing/uk/Settings(Controls)/left-handed hits=02bb5d885a0ef79c
+pointing/uk/Settings(Controls)/mouse-hand-left hits=bbfe305e8fff873d
+pointing/uk/Settings(Controls)/mouse-hand-right hits=60a6c447267ccfec
+pointing/uk/Settings(Controls)/no-menu-button hits=59da38a7f9a95656
+pointing/uk/Settings(Controls)/notifications hits=6538810a7074eb19
+pointing/uk/Settings(Controls)/battery-saver hits=009a3200661d4ece
+pointing/uk/Settings(Controls)/no-display-rates hits=4370a9e50c6856a5
+pointing/uk/Settings(Controls)/rate-72 hits=6538810a7074eb19
 pointing/uk/Settings(Sound)/sound-to-headset hits=0672fb2bfcb21352
 pointing/uk/Settings(Sound)/mic-off hits=9aa246f9a41de45b
 pointing/uk/Settings(Sound)/mic-allowed hits=a3a50cf9a149e774
@@ -2197,24 +2237,24 @@ pointing/uk/Settings(Pc)/not-known-limits hits=6c3240df672cae8e
 pointing/uk/Settings(Paired)/one-paired hits=0719542347529a5b
 pointing/uk/Settings(Paired)/none-paired hits=2ee22ab51c5483c8
 pointing/uk/Settings(Paired)/forgetting pointed=ef72590801b43241 hits=540611dc5d34cb54
-pointing/uk/Monitors/no-sizes-known hits=4bd365dd4d93432c
-pointing/uk/Monitors/no-scales hits=7f038abfcba2012e
-pointing/uk/Monitors/scale-150 hits=3fdc06b44f678dfa
-pointing/uk/Monitors/none hits=6145f18d0a7f1baf
-pointing/uk/Monitors/recovering pointed=8f3398e0ccef997d hits=07ecbedff037d55f
-pointing/uk/Monitors/not-shown pointed=2ae8120dba150814 hits=07ecbedff037d55f
-pointing/uk/Monitors/paused pointed=696cdef8390139b6 hits=07ecbedff037d55f
-pointing/uk/Monitors/places pointed=a672b466aa837ee5 hits=148b9fccea9c833f
-pointing/uk/Monitors/places-above-below pointed=f798222a4af5d381 hits=15ebbb63d181b463
-pointing/uk/Monitors/picked-first pointed=c4231ea7536968bf hits=07ecbedff037d55f
-pointing/uk/Monitors/picked-window pointed=6d850756ca6605e5 hits=76e0a6dd8e8d0ce0
-pointing/uk/Monitors/no-primary hits=76e0a6dd8e8d0ce0
-pointing/uk/Monitors/cinema pointed=19a9d97698618173 hits=148b9fccea9c833f
-pointing/uk/Monitors/two-windows hits=2fbcc8b784d9e64b
-pointing/uk/Monitors/no-windows hits=76daf0fde9618900
-pointing/uk/Monitors/seven-displays pointed=1b15bda0ce61dcd5 hits=120a06278f8aa6ee
-pointing/uk/Monitors/seven-displays-second-page pointed=50daca6621b3277b hits=c7f94edf6d918ea8
-pointing/uk/Monitors/no-displays hits=8438258adb1fcb02
+pointing/uk/Monitors/no-sizes-known hits=016cef916c0271c3
+pointing/uk/Monitors/no-scales hits=25a7c686f806f211
+pointing/uk/Monitors/scale-150 hits=f11add36ea9831f1
+pointing/uk/Monitors/none hits=afd2ed0240ece06e
+pointing/uk/Monitors/recovering pointed=dbd6a7f29771fab1 hits=ac538d032d843484
+pointing/uk/Monitors/not-shown pointed=74ee3314fee1eb40 hits=ac538d032d843484
+pointing/uk/Monitors/paused pointed=db0c245e4d89980b hits=ac538d032d843484
+pointing/uk/Monitors/places pointed=94fea47c5f44870a hits=f15a4f55f0d3acb5
+pointing/uk/Monitors/places-above-below pointed=c0d5601914c43676 hits=ce2a87b6052ebb00
+pointing/uk/Monitors/picked-first pointed=e39949059a3ae42c hits=ac538d032d843484
+pointing/uk/Monitors/picked-window pointed=5893e274fa69a5af hits=1e889ac7514b7ba7
+pointing/uk/Monitors/no-primary hits=1e889ac7514b7ba7
+pointing/uk/Monitors/cinema pointed=c5c73d124a482b94 hits=f15a4f55f0d3acb5
+pointing/uk/Monitors/two-windows hits=019af508ef610c26
+pointing/uk/Monitors/no-windows hits=6ec4c828beca7040
+pointing/uk/Monitors/seven-displays pointed=b3819856c969dedd hits=0b19582b0f6fce26
+pointing/uk/Monitors/seven-displays-second-page pointed=6e3140c98717ac29 hits=c7d02cb47a370fe7
+pointing/uk/Monitors/no-displays hits=f54151722def6d0c
 pointing/uk/Quick/audio-off hits=ed70155cd3e2d18b
 pointing/uk/Quick/mic-off hits=98a0ac909e94b5c2
 pointing/uk/Quick/mic-denied-off hits=98a0ac909e94b5c2
@@ -2250,28 +2290,33 @@ pointing/en/Settings(Look)/rest-20 hits=ec95fe2359f96114
 pointing/en/Settings(Look)/rest-60 hits=338f31b7c2079ab0
 pointing/en/Settings(Look)/brightness-80 hits=b6d1dd22aeebfd35
 pointing/en/Settings(Look)/brightness-40 hits=2c361b880dde8a28
-pointing/en/Monitors/wall hits=339883c9662e9709
-pointing/en/Monitors/overhead hits=339883c9662e9709
-pointing/en/Monitors/curve-gentle hits=49c7ca076b9c905d
-pointing/en/Monitors/curve-strong hits=8bf81ce5c6500f9a
-pointing/en/Monitors/no-curve hits=252ab87aa6054235
-pointing/en/Settings(Controls)/hands-hidden hits=c862ad2ca461c059
-pointing/en/Settings(Controls)/hands-control hits=93389a5b430cc15f
-pointing/en/Settings(Controls)/no-hands hits=626d1993ce68c4d4
-pointing/en/Settings(Controls)/drag-row hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/drag-all hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/locked hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/follow hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/no-magnet hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/gaze-mouse hits=b4b2bc4f9624d373
-pointing/en/Settings(Controls)/mouse-can-move hits=924015878a058dbb
-pointing/en/Settings(Controls)/large-menu hits=3a2f369e0a6af4b6
-pointing/en/Settings(Controls)/left-handed hits=ab0d7ecf30a78234
-pointing/en/Settings(Controls)/no-menu-button hits=b2da33f82007b573
-pointing/en/Settings(Controls)/notifications hits=7bd2953c65faf460
-pointing/en/Settings(Controls)/battery-saver hits=f40ca36738f40ee3
-pointing/en/Settings(Controls)/no-display-rates hits=dfb5188cebcd8f21
-pointing/en/Settings(Controls)/rate-72 hits=7bd2953c65faf460
+pointing/en/Monitors/wall hits=8cb76eb0516f3ae5
+pointing/en/Monitors/overhead hits=8cb76eb0516f3ae5
+pointing/en/Monitors/curve-gentle hits=8cb76eb0516f3ae5
+pointing/en/Monitors/curve-strong hits=8cb76eb0516f3ae5
+pointing/en/Monitors/no-curve hits=e91ebe1abb27870b
+pointing/en/Monitors/curve-custom hits=270719fac04451fc
+pointing/en/Monitors/curve-custom-gentle hits=270719fac04451fc
+pointing/en/Monitors/curve-custom-no-curve hits=e91ebe1abb27870b
+pointing/en/Settings(Controls)/hands-hidden hits=c11098a72cfa5461
+pointing/en/Settings(Controls)/hands-control hits=425f1c8a6045a57e
+pointing/en/Settings(Controls)/no-hands hits=8278e9cd8ca6cd80
+pointing/en/Settings(Controls)/drag-row hits=6538810a7074eb19
+pointing/en/Settings(Controls)/drag-all hits=6538810a7074eb19
+pointing/en/Settings(Controls)/locked hits=6538810a7074eb19
+pointing/en/Settings(Controls)/follow hits=6538810a7074eb19
+pointing/en/Settings(Controls)/no-magnet hits=6538810a7074eb19
+pointing/en/Settings(Controls)/gaze-mouse hits=8443cc7d010c4dbe
+pointing/en/Settings(Controls)/mouse-can-move hits=72b086c8bc25dfd0
+pointing/en/Settings(Controls)/large-menu hits=4e7bfb5ff80e87fe
+pointing/en/Settings(Controls)/left-handed hits=02bb5d885a0ef79c
+pointing/en/Settings(Controls)/mouse-hand-left hits=bbfe305e8fff873d
+pointing/en/Settings(Controls)/mouse-hand-right hits=60a6c447267ccfec
+pointing/en/Settings(Controls)/no-menu-button hits=59da38a7f9a95656
+pointing/en/Settings(Controls)/notifications hits=6538810a7074eb19
+pointing/en/Settings(Controls)/battery-saver hits=009a3200661d4ece
+pointing/en/Settings(Controls)/no-display-rates hits=4370a9e50c6856a5
+pointing/en/Settings(Controls)/rate-72 hits=6538810a7074eb19
 pointing/en/Settings(Sound)/sound-to-headset hits=0672fb2bfcb21352
 pointing/en/Settings(Sound)/mic-off hits=9aa246f9a41de45b
 pointing/en/Settings(Sound)/mic-allowed hits=a3a50cf9a149e774
@@ -2293,24 +2338,24 @@ pointing/en/Settings(Pc)/not-known-limits hits=6c3240df672cae8e
 pointing/en/Settings(Paired)/one-paired hits=0719542347529a5b
 pointing/en/Settings(Paired)/none-paired hits=2ee22ab51c5483c8
 pointing/en/Settings(Paired)/forgetting hits=540611dc5d34cb54
-pointing/en/Monitors/no-sizes-known hits=d2e976c6d87ea11e
-pointing/en/Monitors/no-scales hits=688a8571983664e3
-pointing/en/Monitors/scale-150 hits=5577a171ee591c10
-pointing/en/Monitors/none hits=0966990f3a833750
-pointing/en/Monitors/recovering hits=5ee1bf8399e81da8
-pointing/en/Monitors/not-shown hits=5ee1bf8399e81da8
-pointing/en/Monitors/paused hits=5ee1bf8399e81da8
-pointing/en/Monitors/places hits=339883c9662e9709
-pointing/en/Monitors/places-above-below hits=467649b81f55f7c8
-pointing/en/Monitors/picked-first hits=5ee1bf8399e81da8
-pointing/en/Monitors/picked-window hits=04bdc203b0ab9ac8
-pointing/en/Monitors/no-primary hits=04bdc203b0ab9ac8
-pointing/en/Monitors/cinema hits=339883c9662e9709
-pointing/en/Monitors/two-windows hits=c82fe4b1d5d28cb4
-pointing/en/Monitors/no-windows hits=77dac209d52dbf13
-pointing/en/Monitors/seven-displays hits=bae39e23b967c7bc
-pointing/en/Monitors/seven-displays-second-page hits=939d4b7b303eb056
-pointing/en/Monitors/no-displays hits=95211bf1ac0a4beb
+pointing/en/Monitors/no-sizes-known hits=6006d73d9db20076
+pointing/en/Monitors/no-scales hits=b3d891dfe347122d
+pointing/en/Monitors/scale-150 hits=45adb5aa436b0a30
+pointing/en/Monitors/none hits=9e1a99a9b968d4ee
+pointing/en/Monitors/recovering hits=7cbee39cc4cf44e8
+pointing/en/Monitors/not-shown hits=7cbee39cc4cf44e8
+pointing/en/Monitors/paused hits=7cbee39cc4cf44e8
+pointing/en/Monitors/places hits=8cb76eb0516f3ae5
+pointing/en/Monitors/places-above-below hits=bee1c17089811bf7
+pointing/en/Monitors/picked-first hits=7cbee39cc4cf44e8
+pointing/en/Monitors/picked-window hits=ed5b10d7396c2fe1
+pointing/en/Monitors/no-primary hits=ed5b10d7396c2fe1
+pointing/en/Monitors/cinema hits=8cb76eb0516f3ae5
+pointing/en/Monitors/two-windows hits=2dabf4c6baedab12
+pointing/en/Monitors/no-windows hits=c43ee6e7415b2293
+pointing/en/Monitors/seven-displays hits=8b84431be0e1a4ed
+pointing/en/Monitors/seven-displays-second-page hits=76ea165fd67a4751
+pointing/en/Monitors/no-displays hits=f04a02bad10f9dab
 pointing/en/Quick/audio-off hits=ed70155cd3e2d18b
 pointing/en/Quick/mic-off hits=98a0ac909e94b5c2
 pointing/en/Quick/mic-denied-off hits=98a0ac909e94b5c2
@@ -2327,5 +2372,5 @@ pointing/en/Quick/no-pc-found hits=ed3b9e5361079298
 pointing/en/Quick/three-pcs-found hits=d5dad3df82aa27eb
 pointing/en/Quick/many-pcs-found hits=d42752cbefbe1f31
 pointing/en/Quick/typing-address hits=a4b1698be88ea058
-pointing/long-name-and-note 4ba32d168c0df84d
-pointing/pressed-then-gone Some(Remove(DisplayKey { pc: PcId(0707070707070707), id: DisplayId(102) })) pixels=f318128851dca82d items=f40c8482d72d1459
+pointing/long-name-and-note 39612118b7f25081
+pointing/pressed-then-gone Some(Remove(DisplayKey { pc: PcId(0707070707070707), id: DisplayId(102) })) pixels=f318128851dca82d items=9be3721c7c3fe915

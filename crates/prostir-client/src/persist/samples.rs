@@ -18,7 +18,9 @@ use crate::ids::{DisplayKey, PcId};
 use crate::lang::{Lang, Language};
 use crate::layout::{self, Desk, Placement};
 use crate::profiles::{self, Profile, ProfileFrame, Slots};
-use crate::settings::{Background, Curve, DateStyle, Drag, HandMode, Preset, Settings, Sky};
+use crate::settings::{
+    Background, Curve, DateStyle, Drag, HandMode, MouseHand, Preset, Settings, Sky,
+};
 
 const LAYOUT: &str = include_str!("../../tests/samples/0.2.0/layout.txt");
 const PROFILES: &str = include_str!("../../tests/samples/0.2.0/profiles.txt");
@@ -153,6 +155,7 @@ fn settings() -> Settings {
         gaze_mouse: true,
         large_menu: true,
         left_handed: true,
+        mouse_hand: MouseHand::Left,
         battery_saver: true,
         notifications: true,
         no_limits: true,

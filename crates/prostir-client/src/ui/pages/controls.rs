@@ -1,6 +1,6 @@
 //! The Controls part of Settings: hands, the mouse, the menu, moving monitors.
 
-use crate::settings::HandMode;
+use crate::settings::{HandMode, MouseHand};
 use crate::ui::action::Action;
 use crate::ui::colors::MUTED;
 use crate::ui::draw::item::Item;
@@ -49,13 +49,48 @@ pub(super) fn build_controls(s: &UiState, items: &mut Vec<Item>, x: f32, w: f32,
             (l.t("headset-on"), act(true), on, enabled),
         ]
     };
+    // The two choices about the mouse side by side, the gaze's switch narrower: one
+    // more row of its own would not leave the page room for the last row in any
+    // language (and the note of the gaze, under both, is one more line).
+    let gaze_w = 250.0;
+    let hand_x = lx + gaze_w + 16.0;
+    let mut y_hand = y;
     segmented(
         items,
         lx,
-        lw,
+        gaze_w,
         &mut y,
         l.t("headset-gaze-mouse"),
         on_off(st.gaze_mouse, Action::GazeMouse, s.can_move_mouse),
+    );
+    // Which hand moves the mouse: for controllers as for hands, so it is there
+    // whether or not hands are tracked.
+    segmented(
+        items,
+        hand_x,
+        lx + lw - hand_x,
+        &mut y_hand,
+        l.t("headset-mouse-hand"),
+        vec![
+            (
+                l.t("headset-mouse-hand-left"),
+                Action::MouseHand(MouseHand::Left),
+                st.mouse_hand == MouseHand::Left,
+                true,
+            ),
+            (
+                l.t("headset-mouse-hand-right"),
+                Action::MouseHand(MouseHand::Right),
+                st.mouse_hand == MouseHand::Right,
+                true,
+            ),
+            (
+                l.t("headset-mouse-hand-both"),
+                Action::MouseHand(MouseHand::Both),
+                st.mouse_hand == MouseHand::Both,
+                true,
+            ),
+        ],
     );
     items.push(text(
         lx,
