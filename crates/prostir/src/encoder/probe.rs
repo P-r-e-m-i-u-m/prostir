@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
@@ -34,6 +34,8 @@ use super::choice::{Backend, CodecCaps, EncoderCaps, Kind, Ranked, Wanted, rank}
 use super::{EncoderConfig, Input, NotOpened, encoding};
 use crate::platform::{AdapterId, Memory};
 use crate::screen::ScreenId;
+
+static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// How long one probe may take, from its own start.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -893,20 +895,42 @@ fn shared() -> &'static Shared {
 /// probed. Called when the program starts (after GStreamer), so the first headset does
 /// not wait for it; the threads end once done, and an idle PC sleeps as before.
 pub fn start_probing() {
-    static STARTED: Once = Once::new();
-    STARTED.call_once(|| {
-        let alive = Alive::new();
-        let spawned = std::thread::Builder::new()
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let alive = Alive::new();
+    let spawned = if injected_spawn_failure() {
+        Err(std::io::Error::other("injected spawn failure"))
+    } else {
+        std::thread::Builder::new()
             .name("encoders".into())
             .spawn(move || {
                 let _alive = alive;
                 find();
-            });
-        if let Err(e) = spawned {
-            warn!("no thread to probe the encoders on: {e}; probing here");
-            find();
-        }
-    });
+            })
+    };
+    // The fallback must not sit inside a one-time closure: `find` can re-enter
+    // `catalog` when it probes a retry, which calls `start_probing` again.
+    if let Err(e) = spawned {
+        warn!("no thread to probe the encoders on: {e}; probing here");
+        find();
+    }
+}
+
+fn injected_spawn_failure() -> bool {
+    #[cfg(feature = "fake-desktop")]
+    return std::env::var("PROSTIR_TEST_SPAWN_FAIL").as_deref() == Ok("1");
+    #[cfg(not(feature = "fake-desktop"))]
+    return false;
+}
+
+#[cfg(all(test, feature = "fake-desktop"))]
+fn reset_probing_for_tests() {
+    STARTED.store(false, Ordering::SeqCst);
+    *shared()
+        .catalog
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
 fn publish(catalog: Catalog) {

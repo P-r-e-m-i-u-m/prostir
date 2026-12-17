@@ -321,3 +321,41 @@ fn the_fingerprint_is_stable() {
     assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     assert_ne!(fnv1a(b"1.28.9"), fnv1a(b"1.28.8"));
 }
+
+#[cfg(all(feature = "fake-desktop", target_os = "linux"))]
+#[test]
+fn a_failed_spawn_with_a_cached_retry_does_not_deadlock() {
+    let dir = std::env::temp_dir().join(format!("prostir-spawn-fail-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("prostir").join("encoders.txt");
+    unsafe {
+        std::env::set_var("XDG_CACHE_HOME", &dir);
+        std::env::set_var("PROSTIR_FAKE_ENCODER", "broken");
+        std::env::set_var("PROSTIR_TEST_SPAWN_FAIL", "1");
+    }
+    reset_probing_for_tests();
+    let mut catalog = Catalog {
+        key: fingerprint(),
+        path: Some(path),
+        ..Catalog::default()
+    };
+    catalog
+        .retry
+        .push((Backend::Fake, None, Codec::H265, "retry".into()));
+    catalog.save();
+
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        start_probing();
+        let _ = done.send(());
+    });
+    wait.recv_timeout(Duration::from_secs(5))
+        .expect("start_probing deadlocked after a failed spawn");
+    let _ = catalog();
+
+    unsafe {
+        std::env::remove_var("PROSTIR_TEST_SPAWN_FAIL");
+        std::env::remove_var("PROSTIR_FAKE_ENCODER");
+        std::env::remove_var("XDG_CACHE_HOME");
+    }
+}
