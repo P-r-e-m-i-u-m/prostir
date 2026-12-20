@@ -125,7 +125,7 @@ impl Known {
                 PcId::of(&key)
             );
             let text = text(self.secrets.iter().map(|(k, s)| (k, secure::to_hex(s))));
-            if let Err(e) = secure::write_atomic(&self.secrets_file, text.as_bytes()) {
+            if let Err(e) = prostir_files::write_atomic(&self.secrets_file, text.as_bytes()) {
                 warn!("cannot keep the PC's find secret: {e}");
             }
         }
@@ -142,7 +142,7 @@ impl Known {
     pub(super) fn forget(&mut self, key: &[u8; 32]) {
         if self.secrets.remove(key).is_some() {
             let text = text(self.secrets.iter().map(|(k, s)| (k, secure::to_hex(s))));
-            if let Err(e) = secure::write_atomic(&self.secrets_file, text.as_bytes()) {
+            if let Err(e) = prostir_files::write_atomic(&self.secrets_file, text.as_bytes()) {
                 warn!("cannot forget the PC's find secret: {e}");
             }
         }
@@ -161,7 +161,7 @@ impl Known {
 
     fn save_last(&self) {
         let text = text(self.last.iter().map(|(k, a)| (k, a.to_string())));
-        if let Err(e) = secure::write_atomic(&self.last_file, text.as_bytes()) {
+        if let Err(e) = prostir_files::write_atomic(&self.last_file, text.as_bytes()) {
             warn!("cannot keep the PC's last address: {e}");
         }
     }
@@ -440,7 +440,9 @@ fn ask_once(
             }
         };
         // Only an answer to this query counts.
-        let Some(answer) = AnswerRef::read(&buf[..n]).filter(|x| x.nonce == a.query.nonce) else {
+        let Some(answer) =
+            AnswerRef::read(buf.get(..n).unwrap_or_default()).filter(|x| x.nonce == a.query.nonce)
+        else {
             continue;
         };
         let addr = SocketAddr::new(from.ip(), answer.port);

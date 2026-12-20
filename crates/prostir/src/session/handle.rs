@@ -8,7 +8,7 @@ impl Session {
     /// to it only while worn; the control loop pauses the desktop once no headset is),
     /// its battery, and the watchers its preferences ask for (notifications only for a
     /// headset with the right to private things).
-    pub(super) fn headset_changed(&mut self, displays: &Displays) {
+    pub(super) fn headset_changed(&mut self, displays: &mut Displays) {
         let access = self.publisher.access;
         let headset = &self.publisher.headset;
         let worn = worn(headset);
@@ -18,12 +18,14 @@ impl Session {
             (false, Some(t)) => Some(t),
             (false, None) => Some(Instant::now()),
         };
-        let fresh = displays.router.set_worn(self.id, worn);
+        // The input route first: nothing the reader takes from now on goes through
+        // while the headset is off the head, and so nothing is pressed after the
+        // release below.
+        self.publish_route();
         if !worn {
             // Nothing stays pressed on the PC by a headset off the head.
             displays.input(input::Ev::Release { from: self.id });
         }
-        self.fresh.extend(fresh);
         let denied = self.tray_line().mic_denied;
         if denied && !self.mic_denied {
             warn!("the headset's microphone has no permission: the system does not let it record");
@@ -40,9 +42,10 @@ impl Session {
             notify_battery(b.percent);
         }
         let prefs = self.publisher.prefs();
-        // Where every headset on the head has "Focus", the monitors nobody looks at
-        // get 5 frames a second.
-        displays.router.set_focus_mode(self.id, prefs.focus_mode);
+        // A headset off the head counts for nothing in how many frames each monitor
+        // gets; where every headset on the head has "Focus", the monitors nobody looks
+        // at get 5 frames a second.
+        displays.levels_headset(self.id, worn, prefs.focus_mode);
         self.notifications = if prefs.notifications && access.may(perms::PRIVATE) {
             self.notifications.take().or_else(|| {
                 let outbox = self.outbox.clone();
@@ -135,73 +138,30 @@ impl Session {
                 );
                 self.replies.push(HostMsg::Reply { req, outcome });
             }
-            // Only the main headset's arrangement is the desktop's.
-            ClientMsg::Arrange { rows } if self.standing.main => {
+            // Only the main headset's arrangement is the desktop's. Handed to the
+            // worker at once, so that the answer (`Displays.arranged`) waits for the
+            // layout made with it.
+            ClientMsg::Arrange { seq, rows } if self.standing.main => {
                 displays.set_layout(&rows);
                 keep_screens(store, displays, false);
+                displays.push();
+                self.arranged.asked(seq, displays.desk().mark());
             }
-            ClientMsg::Arrange { .. } => info!("a guest's arrangement leaves the desktop as it is"),
+            ClientMsg::Arrange { seq, .. } => {
+                info!("a guest's arrangement leaves the desktop as it is");
+                // Answered as the desktop stands once the worker did what it has.
+                self.arranged.asked(seq, displays.desk().mark());
+            }
+            // Taken by the reader, straight to the input thread as the input route
+            // allows (see `input::route`): they never come here, and what comes here
+            // anyway moves nothing, so the route's rights are the only way in.
             ClientMsg::MouseTo { .. }
             | ClientMsg::MouseButton { .. }
             | ClientMsg::MouseScroll { .. }
-            | ClientMsg::Touch { .. }
-                if !self.publisher.access.may(perms::INPUT) =>
-            {
-                // Said once a session: a ray sends many a second.
-                if !std::mem::replace(&mut self.no_input_said, true) {
-                    info!("the headset has no right to move the mouse");
-                }
-                self.wants_input = true;
-            }
-            // Off the head nothing is pressed (and what was held was let go).
-            ClientMsg::MouseTo { .. }
-            | ClientMsg::MouseButton { .. }
-            | ClientMsg::MouseScroll { .. }
-            | ClientMsg::Touch { .. }
-                if !self.worn() =>
-            {
-                debug!("input from a headset not worn: dropped");
-            }
-            ClientMsg::MouseTo { id, u, v } => {
-                let id = ScreenId::from_wire(id);
-                match displays.spot(id, u, v) {
-                    Some(at) => displays.input(input::Ev::To { from: self.id, at }),
-                    None => debug!("mouse: no {id} on the desktop"),
-                }
-            }
-            ClientMsg::MouseButton {
-                id,
-                u,
-                v,
-                button,
-                down,
-            } => displays.input(input::Ev::Button {
-                from: self.id,
-                at: displays.spot(ScreenId::from_wire(id), u, v),
-                button: mouse_button(button),
-                down,
-            }),
-            ClientMsg::MouseScroll { dx, dy, .. } => displays.input(input::Ev::Scroll {
-                from: self.id,
-                dx: dx.clamp(-SCROLL_MOST, SCROLL_MOST),
-                dy: dy.clamp(-SCROLL_MOST, SCROLL_MOST),
-            }),
-            ClientMsg::Touch {
-                id,
-                slot,
-                u,
-                v,
-                phase,
-            } => displays.input(input::Ev::Touch {
-                from: self.id,
-                slot,
-                phase: touch_phase(phase),
-                at: displays.spot(ScreenId::from_wire(id), u, v),
-                came,
-            }),
+            | ClientMsg::Touch { .. } => {}
             // Said when the monitor looked at changes, at most four times a second: the
             // monitor looked at gets every frame, the others fewer (see
-            // `router/priority.rs`).
+            // `priority.rs`).
             ClientMsg::Gaze { display, u, v } => {
                 match display {
                     Some(id) => {
@@ -209,9 +169,12 @@ impl Session {
                     }
                     None => debug!("gaze: the headset looks at none of the displays"),
                 }
-                displays
-                    .router
-                    .gaze(self.id, display.map(ScreenId::from_wire));
+                displays.levels_gaze(self.id, display.map(ScreenId::from_wire));
+            }
+            // Its decoder lost its way: a keyframe, asked for as soon as the stream may
+            // (the reader dropped those of a generation it no longer streams).
+            ClientMsg::RequestKeyframe { id, .. } => {
+                displays.keyframe_asked(ScreenId::from_wire(id));
             }
             // Off the head and asleep: the session ends without the grace.
             ClientMsg::Asleep if !self.worn() => {
@@ -232,32 +195,5 @@ impl Session {
             other => warn!("ignoring {other:?}"),
         }
         false
-    }
-}
-
-/// The most of the wheel one `MouseScroll` turns, each way: 50 notches.
-const SCROLL_MOST: i32 = 50 * prostir_proto::input::SCROLL_NOTCH;
-
-/// The PC's button for the headset's.
-fn mouse_button(b: prostir_proto::input::Button) -> platform::MouseButton {
-    use platform::MouseButton;
-    use prostir_proto::input::Button;
-    match b {
-        Button::Left => MouseButton::Left,
-        Button::Right => MouseButton::Right,
-        Button::Middle => MouseButton::Middle,
-        Button::Back => MouseButton::Back,
-        Button::Forward => MouseButton::Forward,
-    }
-}
-
-fn touch_phase(p: prostir_proto::input::TouchPhase) -> platform::TouchPhase {
-    use platform::TouchPhase;
-    use prostir_proto::input::TouchPhase as Wire;
-    match p {
-        Wire::Down => TouchPhase::Down,
-        Wire::Move => TouchPhase::Move,
-        Wire::Up => TouchPhase::Up,
-        Wire::Cancel => TouchPhase::Cancel,
     }
 }

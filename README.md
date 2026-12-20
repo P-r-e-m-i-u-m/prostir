@@ -225,6 +225,17 @@ install these first:
 
 Debian 12 and Ubuntu 24.04 ship Plasma 5, which Prostir does not support.
 
+**Desktops and their minimum versions.** "Not verified" means nobody has tried it yet.
+
+| Desktop | Session | Minimum version |
+|---|---|---|
+| KDE Plasma | Wayland | Plasma 6 (6.8 tested; 6.0 to 6.7 not verified and need a shortcut, see Troubleshooting) |
+| Hyprland | Wayland | 0.57 (older versions not verified) |
+| GNOME (Mutter) | Wayland | Mutter 46.2 (46.2, 48.7, 49.8 and 51.2 tested); in development for 0.2.0 |
+| Sway | Wayland | 1.10 (1.10.1, 1.11 and 1.12 tested; on 1.10 the pointer is in the picture); in development for 0.2.0 |
+| Wayfire, labwc | Wayland | not supported yet |
+| any desktop | X11 | not supported: Prostir has no X11 part |
+
 **Fedora and openSUSE.** Their Mesa is built without H.264 and HEVC encoding, so AMD
 graphics have no hardware encoder out of the box. On Fedora, enable
 [RPM Fusion](https://rpmfusion.org/Configuration) and run
@@ -418,7 +429,9 @@ rustup target add aarch64-linux-android
    where you pair). A paired headset finds its own PC by itself from then on, also
    at a VPN address where it connected before, and wakes a sleeping PC by asking.
 4. The first time, the headset shows "A new PC" with the PC's name and address. Press
-   "Pair" (or "Not now" if it is not your PC), and the headset shows a 6-digit code;
+   "Pair" (or "Not now" if it is not your PC). The PC pairs only while "Pair a new
+   headset" is open on it, and one headset each time it is opened; the headset says so
+   otherwise. The headset shows a 6-digit code;
    type it into the small dialog that opens on the PC. If you would rather do it the
    other way round, the button under the code shows the code on the PC (in the tray
    and a notification), and you type it in the headset.
@@ -632,8 +645,8 @@ keyboard, which you allow for each headset on the PC: the first time a headset t
 the PC asks (a notification, the tray, the settings window), and the switch "Mouse and
 keyboard control" on the Headsets page of the settings window, or `prostir ctl input
 on|off HEADSET`, changes it at any time. A headset can be given more or less with a
-line of its own in `settings.txt`, by its key (the first word of its line in
-`~/.config/prostir/paired_headsets`):
+line of its own in `~/.config/prostir/headsets.txt`, by its key (the second word of
+its `paired` line there):
 
 ```
 access 3f9a…(64 hex digits) guest input
@@ -713,7 +726,10 @@ screen in the headset:
 ## Security
 
 Every connection starts with a Noise `XX` handshake (Curve25519, AES-256-GCM,
-BLAKE2s). After it, the picture, sound and microphone are encrypted and authenticated.
+BLAKE2s) that also mixes in a post-quantum ML-KEM-768 key exchange, so a recording kept
+today cannot be read later by breaking Curve25519 alone. After it, the picture, sound
+and microphone are encrypted and authenticated. The threats this guards against, and
+what it leaves open, are in [PROTOCOL.md](PROTOCOL.md#9-security-considerations).
 
 A headset and a PC pair once. Until then, the PC sends only what pairing needs (the
 pairing messages, an error text, or its version when the two versions cannot work
@@ -721,11 +737,15 @@ together), never creates monitors and never sends any picture or sound. The head
 does not pair with a PC on its own: it asks first. The
 6-digit code goes through SPAKE2, so someone who records the traffic cannot guess it
 offline, and the confirmation is tied to that connection's handshake, which stops a
-man in the middle. After failed attempts the PC waits longer and longer before it
-accepts the next one, so the code cannot be guessed by trying.
+man in the middle. The PC takes pairing attempts only while "Pair a new headset" is
+open on it, and shows which headset pairs, so you can stop an attempt that is not
+yours. After failed attempts the PC waits longer and longer before it accepts the next
+one, so the code cannot be guessed by trying; opening "Pair a new headset" again lets
+the next attempt go at once.
 
-The PC keeps the keys of paired headsets in `~/.config/prostir/paired_headsets`; the
-tray item "Forget paired headsets" clears it. The headset keeps its keys inside the app
+The PC keeps the paired headsets in `~/.config/prostir/headsets.txt`, each with its key,
+name, rights and when it was last seen; the tray item "Forget paired headsets" clears
+it. The headset keeps its keys inside the app
 and lists the paired PCs in Settings → PC, where you can forget any of them.
 
 The headset sends microphone sound only while its own microphone switch is on (menu,
@@ -823,6 +843,14 @@ interface: it turns the check off for all of them.
 
 **Hyprland: no tray icon, no notifications, no autostart.** See [Hyprland](#hyprland).
 
+**A monitor in the headset stays black.** On GNOME 46 (Mutter 46, as in Ubuntu 24.04),
+Mutter sometimes has no picture for a monitor whose screen does not change, and sends
+nothing until something on it changes, so the monitor can stay black in the headset.
+Open a window on that monitor, or move one there: that changes what is on it, and the
+picture should appear. Moving the pointer over it may not help: Prostir records GNOME's
+monitors with the pointer sent apart from the picture, so moving it can leave the
+monitor black. GNOME 48 and newer did not show this in Prostir's checks.
+
 **`prostir: command not found` after `install.sh`.** `~/.local/bin` is not on your
 `PATH`. Run `~/.local/bin/prostir`, or add the folder to `PATH` in your shell profile.
 
@@ -862,7 +890,7 @@ flowchart LR
   end
 ```
 
-The protocol is described in [PROTOCOL.md](PROTOCOL.md).
+The protocol is described in [PROTOCOL.md](PROTOCOL.md), and how the code is built in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 The code is split into Rust crates, all in `crates/`:
 
@@ -910,16 +938,19 @@ menu to a PNG (`TAB=monitors|look|controls|sound|language|pc|help`, `LANG_UI=en`
 
 Every text of the PC app, the settings window and the headset app is in one file per
 language in [`lang/`](lang/): `en.ftl` (English, complete, the language every other one
-falls back to) and `uk.ftl` (Ukrainian). They are [Fluent](https://projectfluent.org/)
-files, which handle plural forms and cases. An id starts with the program that shows the
-message: `pc-` (the PC app), `window-` (the settings window), `headset-` (the headset
-app); `language-name` names the language itself.
+falls back to), `uk.ftl` (Ukrainian) and any language added since. They are
+[Fluent](https://projectfluent.org/) files, which handle plural forms and cases. An id
+starts with the program that shows the message: `pc-` (the PC app), `window-` (the
+settings window), `headset-` (the headset app); `language-name` names the language itself.
 
-To add a language:
+**A new language is one file and no code.** [TRANSLATING.md](TRANSLATING.md) is the guide:
+how to start, plurals, tone, a glossary, checking, sending. `cargo lang` shows how far
+each language is and what is wrong in its file. In short:
 
 1. Copy `lang/en.ftl` to `lang/<code>.ftl` (`de.ftl`, `pt-BR.ftl`) and translate the
    text after each `=`. Keep the ids and the `{ $placeholders }`; a message you leave out
-   is shown in English. Set `language-name` to what the language calls itself.
+   is shown in English. Set `language-name` to what the language calls itself, and name
+   yourself in a `# Translators: ...` comment at the top. Run `cargo lang <code>`.
 2. To try it without building, put the file in the program's folder: the PC app (the
    tray, the notices, `prostir ctl`, `prostir --help`) and the settings window share one,
    `~/.local/share/prostir/lang/settings/<code>.ftl` (also under the folders of
@@ -928,7 +959,11 @@ To add a language:
    The PC app shows the language chosen in the settings window (under Look), else the
    one of the desktop, and changes it when the choice changes, with no restart; a
    terminal command speaks the language of the terminal (`LANGUAGE`, `LC_ALL`, `LANG`).
-3. To ship it, add the file to `lang/` and to `BUILTIN` in `crates/prostir-lang/src/lib.rs`.
+3. To ship it, send the file as a pull request: it is built into every program from
+   `lang/`, with nothing else to change, and appears in the language lists of the PC
+   app, the settings window and the headset. The headset's font (Noto Sans) has Latin,
+   Cyrillic and Greek letters; a language in another script is refused by the checks for
+   now.
 
 A message of the PC app is a whole sentence with its values as placeholders, never a
 piece to be joined to another (`cargo test -p prostir` checks that, and that the help
@@ -937,12 +972,16 @@ holds no text for a person: `crates/prostir/tests/texts.rs` finds one written as
 string, and the few that may stay are listed in `crates/prostir/texts-allow.txt`, each
 with why.
 
-`cargo test -p prostir-lang` checks the files: each parses, has only ids of English
-(Ukrainian has all of them) with the same placeholders, every id starts with a program's
-prefix, and each program's code names exactly the messages with its prefix (none missing
-from the file, none in the file that is never shown), and each call fills in the
-placeholders of its message. The long-dash check on the `.ftl` files (no text uses a long
-dash) lives in the same place, `crates/prostir-lang/tests/files.rs`.
+`cargo test -p prostir-lang` checks every file of `lang/`: each parses, names its
+language, has only ids of English (Ukrainian has all of them) with the same placeholders,
+terms and attributes, has the plural forms its language needs (Polish: one, few, many),
+uses only characters of the headset's font, every id starts with a program's prefix, and
+each program's code names exactly the messages with its prefix (none missing from the
+file, none in the file that is never shown), and each call fills in the placeholders of
+its message. A file with messages missing passes: the rest is English. The long-dash check
+on the `.ftl` files (no text uses a long dash) lives in the same place,
+`crates/prostir-lang/tests/files.rs`. The headset's menu tests and the PC's text tests run
+in every built-in language.
 
 ## Similar projects
 

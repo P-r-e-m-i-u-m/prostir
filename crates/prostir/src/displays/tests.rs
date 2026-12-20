@@ -172,6 +172,7 @@ fn the_list_of_displays_always_fits() {
     let part = state::Displays {
         displays: kept,
         primary: None,
+        arranged: 0,
     };
     assert!(prostir_proto::wire::encode(&part).is_ok());
     let many: Vec<Display> = (0..40).map(|n| display(n, DisplayState::Running)).collect();
@@ -227,4 +228,163 @@ fn auto_takes_the_nearest_scale_the_desktop_gives() {
     let up_to_150 = |p: u16| p <= 150;
     assert_eq!(nearest_scale(200, &offered, up_to_150), Some(150));
     assert_eq!(nearest_scale(150, &offered, |_| false), None);
+}
+
+/// A headset that says where it looks (`caps::headset::GAZE`).
+fn gazing() -> state::HeadsetCaps {
+    state::HeadsetCaps {
+        features: vec![state::caps::headset::GAZE],
+        ..state::HeadsetCaps::default()
+    }
+}
+
+/// Displays with no desktop (and the control loop's end of their events, kept while
+/// they are), whose router has two streams with a frame gate each.
+type Gated = (
+    Displays,
+    std::sync::mpsc::Receiver<crate::events::Event>,
+    [(ScreenId, Arc<crate::encoder::Gate>); 2],
+);
+
+fn gated() -> Gated {
+    let (events, rx) = crate::events::channel();
+    let displays = Displays::idle(&events);
+    let gates = [0, 1].map(|n| {
+        let s = ScreenId::from_wire(state::DisplayId(n));
+        displays
+            .router
+            .add_stream(s, Codec::H264, format!("Prostir-{n}"));
+        let gate = Arc::new(crate::encoder::Gate::default());
+        displays.router.set_gate(s, Arc::clone(&gate));
+        (s, gate)
+    });
+    (displays, rx, gates)
+}
+
+/// The stream looked at gets every frame, the other half; looking at the other one
+/// gives it every frame at once and keeps them for the first for 2 s. The control
+/// loop decides it and the router sets the gates; none of it opens a gate (a
+/// keyframe's frame would), asks for a keyframe or sends the headset anything.
+#[test]
+fn the_gaze_sets_the_frame_gates() {
+    use crate::encoder::{Gate, Level};
+
+    let (mut displays, _events, [(a, gate_a), (b, gate_b)]) = gated();
+    displays.levels_attach(1, &gazing(), true);
+    let outbox = Arc::new(crate::outbox::Outbox::default());
+    let route = crate::router::Route {
+        tx: Arc::clone(&outbox),
+        headset: gazing(),
+        worn: true,
+        published: std::collections::BTreeSet::new(),
+    };
+    displays.set_routes(Routes::new([(1, route)].into()));
+    assert_eq!(
+        (gate_a.level(), gate_b.level()),
+        (Level::Full, Level::Full),
+        "nothing said of the gaze yet"
+    );
+    displays.levels_gaze(1, Some(a));
+    assert_eq!((gate_a.level(), gate_b.level()), (Level::Full, Level::Side));
+    assert_eq!(displays.levels_due(), None);
+    displays.levels_gaze(1, Some(b));
+    assert_eq!(
+        (gate_a.level(), gate_b.level()),
+        (Level::Full, Level::Full),
+        "up at once, down later"
+    );
+    let due = displays.levels_due().expect("the first comes down");
+    assert!(due > Instant::now() + Duration::from_millis(1900));
+    displays.levels_follow();
+    assert_eq!(gate_a.level(), Level::Full, "not yet");
+    assert!(!gate_a.is_open() && !gate_b.is_open());
+    assert!(outbox.sent().is_empty(), "nothing to the headset");
+    // A new encoder's gate starts at the stream's level, without the control loop.
+    let again = Arc::new(Gate::default());
+    again.set_level(Level::Side);
+    displays.levels_gaze(1, None);
+    displays.router.set_gate(a, Arc::clone(&again));
+    assert_eq!(again.level(), Level::Full, "the gaze left it a moment ago");
+}
+
+/// "Focus" in every headset: 5 frames a second for the streams nobody looks at; a
+/// headset without the gaze, or one taken off and put on again, sees everything; the
+/// active monitor gets every frame.
+#[test]
+fn focus_and_headsets_that_do_not_say_where_they_look() {
+    use crate::encoder::Level;
+
+    let (mut displays, _events, [(a, gate_a), (b, gate_b)]) = gated();
+    displays.levels_attach(1, &gazing(), true);
+    displays.levels_headset(1, true, true);
+    displays.levels_gaze(1, Some(a));
+    assert_eq!(
+        (gate_a.level(), gate_b.level()),
+        (Level::Full, Level::Glance)
+    );
+    assert_eq!(gate_b.fps_mhz(), 5_000);
+    displays.levels_attach(2, &state::HeadsetCaps::default(), true);
+    assert_eq!(gate_b.level(), Level::Full, "a headset without the gaze");
+    displays.levels_headset(2, false, false);
+    assert_eq!(
+        gate_b.level(),
+        Level::Glance,
+        "taken off, it counts for nothing"
+    );
+    displays.levels_detach(2);
+    displays.levels_headset(1, false, true);
+    displays.levels_headset(1, true, true);
+    assert_eq!(
+        gate_b.level(),
+        Level::Full,
+        "put on again: its gaze is not known"
+    );
+    displays.levels_gaze(1, Some(a));
+    assert_eq!(gate_b.level(), Level::Glance);
+    displays.levels_active(Some(b));
+    assert_eq!(gate_b.level(), Level::Full);
+}
+
+/// A sound thread that panicked is started again once, and what it made is forgotten:
+/// the sound it sent to the headset is off. The second time it stays down.
+#[test]
+fn a_sound_thread_that_panics_is_started_again_once() {
+    use crate::platform::sound::{OutputDevice, Route};
+    let (events, _told) = crate::events::channel();
+    let mut displays = Displays::idle(&events);
+    let started = std::cell::Cell::new(0);
+    let start = || {
+        started.set(started.get() + 1);
+        Some(Sound::idle())
+    };
+    displays.audio = Some((Route::HeadsetOnly, OutputDevice("Prostir".into())));
+    displays.sound_broke(start);
+    assert_eq!(started.get(), 1, "started again");
+    assert_eq!(
+        displays.sound_status().route,
+        None,
+        "its sound went with it"
+    );
+    displays.sound_broke(start);
+    assert_eq!(started.get(), 1, "not a second time");
+}
+
+/// The end of an earlier displays' sound watcher is no news of this one's: only its own
+/// watcher's end, not asked for, uses up the one restart.
+#[test]
+fn a_stale_sound_watcher_end_is_ignored() {
+    let (events, _told) = crate::events::channel();
+    let mut displays = Displays::idle(&events);
+    // No sound wanted: no watcher starts, so no `pactl` either.
+    displays.streaming = false;
+    let own = displays.generation();
+    displays.sound_watch_ended(own + 1, false);
+    assert!(
+        !displays.sound_watch_restarted,
+        "an earlier displays' watcher"
+    );
+    displays.sound_watch_ended(own, true);
+    assert!(!displays.sound_watch_restarted, "ended as asked");
+    displays.sound_watch_ended(own, false);
+    assert!(displays.sound_watch_restarted, "its own, started again");
 }

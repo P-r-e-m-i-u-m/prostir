@@ -1,29 +1,38 @@
 use std::collections::BTreeMap;
-use std::net::{SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
+use prostir_files::TrustFile;
 use prostir_proto::discovery::FindSecret;
 use prostir_proto::handshake::{self, Answer};
 use prostir_proto::link::tcp::{NoiseTcp, Plain, SocketOptions};
-use prostir_proto::link::{Closer, Link, PeerInfo, RecordReceiver, RecordSender};
+use prostir_proto::link::{Class, Closer, Link, PeerInfo, RecordReceiver, RecordSender};
 use prostir_proto::packet::{self, Assembler, FRAGMENT, lane};
-use prostir_proto::request::{Asked, Command, Outcome, Request};
-use prostir_proto::secure::{Identity, Pairing, TrustStore, confirmation, tags_match};
+use prostir_proto::request::{Outcome, Request};
+use prostir_proto::secure::{Identity, Pairing, confirmation, tags_match};
 use prostir_proto::state::{
-    Decoder, Display, DisplayId, DisplayState, Encoding, ErrorCode, Gen, HeadsetCaps, HeadsetState,
-    OtherSpot, PcState, PixelBudget, Prefs, Presence, ReqId, Scene, ScenePc, Spot, UpFormat,
-    UpKind, UpState, VolumeAsk, caps, permission, scene,
+    Decoder, DisplayId, ErrorCode, Gen, HeadsetCaps, HeadsetState, OtherSpot, PcState, PixelBudget,
+    Prefs, Presence, ReqId, Scene, ScenePc, Spot, UpFormat, UpKind, UpState, caps, permission,
+    scene,
 };
-use prostir_proto::stats::{Gaps, Pings};
+use prostir_proto::stats::Pings;
 use prostir_proto::volume::{self, HeadsetVolume, Steps};
 use prostir_proto::{ClientMsg, Codec, HostMsg};
 
-use crate::nal;
+use crate::lock;
+
+mod arrangement;
+mod reader;
+mod view;
+
+use arrangement::Arrangement;
+use reader::{Reading, spawn_pinger, spawn_reader};
+pub use view::{CursorAt, View};
 
 /// The headset reports a shown frame at most this often per stream, like the Quest app.
 const ACK_EVERY: Duration = Duration::from_millis(100);
@@ -56,7 +65,7 @@ pub fn stepped(from: u8, asked: u8, steps: u8) -> u8 {
 /// discovery queries for each are made with), kept in a directory.
 pub struct Keys {
     pub identity: Identity,
-    pub trusted: TrustStore,
+    pub trusted: TrustFile,
     /// Each PC's find secret, by the PC's key (`find_secrets`: `key secret` in hex,
     /// a line each).
     pub find_secrets: BTreeMap<[u8; 32], FindSecret>,
@@ -76,7 +85,7 @@ impl Keys {
     /// The keys in `dir` (`identity`, `paired_hosts`, `find_secrets`), made on first
     /// use.
     pub fn load(dir: &Path) -> Result<Self> {
-        let identity = Identity::load_or_create(&dir.join("identity"))
+        let identity = prostir_files::identity(&dir.join("identity"))
             .with_context(|| format!("headset key in {}", dir.display()))?;
         let find_secrets = std::fs::read_to_string(dir.join("find_secrets"))
             .unwrap_or_default()
@@ -88,7 +97,7 @@ impl Keys {
             .collect();
         Ok(Self {
             identity,
-            trusted: TrustStore::load(&dir.join("paired_hosts")),
+            trusted: TrustFile::load(&dir.join("paired_hosts")),
             find_secrets,
             dir: dir.to_owned(),
         })
@@ -96,7 +105,7 @@ impl Keys {
 
     /// Keeps `secret` as the find secret of the PC whose key is `pc`.
     pub fn learn_find_secret(&mut self, pc: [u8; 32], secret: FindSecret) -> Result<()> {
-        use prostir_proto::secure::{to_hex, write_atomic};
+        use prostir_proto::secure::to_hex;
         use std::fmt::Write as _;
         self.find_secrets.insert(pc, secret);
         let text = self
@@ -106,7 +115,7 @@ impl Keys {
                 let _ = writeln!(text, "{} {}", to_hex(k), to_hex(s));
                 text
             });
-        write_atomic(&self.dir.join("find_secrets"), text.as_bytes())?;
+        prostir_files::write_atomic(&self.dir.join("find_secrets"), text.as_bytes())?;
         Ok(())
     }
 }
@@ -202,324 +211,6 @@ pub enum Arrival {
     Other(&'static str),
 }
 
-/// What the PC told the headset in this session.
-#[derive(Debug, Clone, Default)]
-pub struct View {
-    /// The PC's state: the snapshot, then every part since.
-    pub pc: PcState,
-    /// Streams running now, by display.
-    pub streams: BTreeMap<DisplayId, Stream>,
-    /// Streams the PC ended, in order.
-    pub ended: Vec<DisplayId>,
-    /// Displays that left `Displays` in this session.
-    pub removed: Vec<DisplayId>,
-    /// Replies to requests, by number.
-    pub replies: BTreeMap<ReqId, Outcome>,
-    /// What went wrong, as the PC said: failed replies, problems, errors (the detail).
-    pub errors: Vec<String>,
-    pub notices: Vec<String>,
-    /// How many times `Encoding` came, to tell an answer from what it said before.
-    pub encoding_count: u32,
-    /// Bytes of PC sound received.
-    pub audio_bytes: u64,
-    /// How late each slice of sound arrived, in order: from when the fake desktop made
-    /// it (the time it starts with) to when it was read here. Only a PC with the fake
-    /// desktop stamps its sound so; from any other PC these numbers mean nothing.
-    pub sound_delays: Vec<Duration>,
-    /// Pauses between slices of sound arriving.
-    pub sound_gaps: Gaps,
-    /// Pings from the PC (each answered at once).
-    pub pings: u32,
-    /// The PC ended the session on purpose, with this reason code.
-    pub goodbye: Option<u8>,
-    /// Round trips of this headset's pings, as their pongs came.
-    pub round_trips: Vec<Duration>,
-    pub messages: u64,
-    /// The PC's find secret, once it sent it (right after the snapshot).
-    pub find_secret: Option<FindSecret>,
-    /// The PC closed the connection.
-    pub closed: bool,
-    /// Why reading stopped: `UnexpectedEof` when the PC closed the connection,
-    /// `TimedOut` after silence.
-    pub end: Option<std::io::ErrorKind>,
-    /// Slices of sound that came in while a frame was half way in: they went between
-    /// its packets.
-    pub sound_between_fragments: u32,
-    /// What came, in order.
-    pub arrivals: Vec<Arrival>,
-    /// Broken rules: a stream started for a display no `Displays` of this session listed, a
-    /// frame of a generation that never started, a frame number out of order.
-    pub broken: Vec<String>,
-    /// Commands from the PC, in order (the reader answers them, see
-    /// [`FakeHeadset::stop_answering`]).
-    pub commands: Vec<Asked<Command>>,
-    /// The PC's requests to take its volume, in order (the reader answers them).
-    pub volume_asks: Vec<VolumeAsk>,
-    /// Every state each display had, in order, from the snapshot on: a new entry
-    /// when its state changes.
-    pub states: Vec<(DisplayId, DisplayState)>,
-    /// The displays of the last `Displays`.
-    listed: Vec<DisplayId>,
-    /// The name of every display listed in this session, removed since or not.
-    named: BTreeMap<DisplayId, String>,
-    /// The looks of the PC's pointer that came (`CursorShape`), by number, in order:
-    /// their sizes.
-    pub cursor_shapes: Vec<(u32, (u16, u16))>,
-    /// Where the PC said its pointer is (`CursorAt`), in order.
-    pub cursor_at: Vec<CursorAt>,
-    /// The looks kept as the headset app keeps them: the 64 that came last.
-    cursor_kept: std::collections::VecDeque<u32>,
-}
-
-/// Where the PC said its pointer is: on a display (none: on none of them), its point
-/// across the display's picture, in a look (0: hidden).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CursorAt {
-    pub display: Option<DisplayId>,
-    pub u: u16,
-    pub v: u16,
-    pub shape: u32,
-}
-
-impl View {
-    fn apply(&mut self, arrived: &Arrived) {
-        self.messages += 1;
-        let msg = arrived.msg.clone();
-        let msg = match self.pc.apply(msg) {
-            Ok(None) => {
-                self.part(&arrived.msg);
-                self.round_trips.extend(arrived.round_trip);
-                return;
-            }
-            Ok(Some(msg)) => msg,
-            Err(e) => {
-                self.broken.push(format!("{e}: {:?}", arrived.msg));
-                return;
-            }
-        };
-        match msg {
-            HostMsg::StreamStart {
-                id,
-                generation,
-                w,
-                h,
-                codec,
-            } => {
-                self.arrivals.push(Arrival::StreamStart(id, generation));
-                // Lanes are not ordered with each other: a start the PC queued while
-                // the display was listed can come after the `Displays` that removed it
-                // (its `StreamEnd` follows in the same lane). Only a display never
-                // listed breaks the rule.
-                let name = match self.named.get(&id) {
-                    Some(name) => name.clone(),
-                    None => {
-                        self.broken
-                            .push(format!("{id} started before it was listed"));
-                        format!("{id}")
-                    }
-                };
-                let starts = self.streams.get(&id).map_or(0, |s| s.starts) + 1;
-                self.streams.insert(
-                    id,
-                    Stream {
-                        name,
-                        generation,
-                        width: w,
-                        height: h,
-                        codec,
-                        starts,
-                        frames: 0,
-                        keyframes: 0,
-                        bytes: 0,
-                        keyframe_bytes: 0,
-                        keyframe_max: 0,
-                        first_is_key: None,
-                        bad_keyframes: 0,
-                        last_seq: None,
-                    },
-                );
-            }
-            HostMsg::Frame {
-                id,
-                generation,
-                seq,
-                keyframe,
-                data,
-                ..
-            } => {
-                let Some(s) = self
-                    .streams
-                    .get_mut(&id)
-                    .filter(|s| s.generation == generation)
-                else {
-                    self.broken.push(format!(
-                        "a frame of {id} {generation:?}, which never started"
-                    ));
-                    return;
-                };
-                if s.last_seq.is_none() {
-                    self.arrivals.push(Arrival::FirstFrame(id, generation));
-                }
-                // Numbers only go up; the first to come may be above 0 only where a
-                // newer keyframe replaced the first on the PC: then it is that keyframe.
-                if s.last_seq.is_some_and(|last| seq <= last)
-                    || (s.last_seq.is_none() && seq != 0 && !keyframe)
-                {
-                    self.broken
-                        .push(format!("frame {seq} of {id} out of order"));
-                }
-                s.last_seq = Some(seq);
-                s.first_is_key.get_or_insert(keyframe);
-                s.frames += 1;
-                s.bytes += data.len() as u64;
-                if keyframe {
-                    s.keyframes += 1;
-                    s.keyframe_bytes += data.len() as u64;
-                    s.keyframe_max = s.keyframe_max.max(data.len() as u64);
-                    if !nal::starts_decoder(&data, s.codec) {
-                        s.bad_keyframes += 1;
-                    }
-                }
-            }
-            HostMsg::StreamEnd { id, generation } => {
-                self.arrivals.push(Arrival::StreamEnd(id, generation));
-                if self
-                    .streams
-                    .get(&id)
-                    .is_some_and(|s| s.generation == generation)
-                {
-                    self.streams.remove(&id);
-                }
-                self.ended.push(id);
-            }
-            HostMsg::Reply { req, outcome } => {
-                self.arrivals.push(Arrival::Reply(req));
-                if let Outcome::Failed { detail, .. } = &outcome {
-                    self.errors.push(detail.clone());
-                }
-                self.replies.insert(req, outcome);
-            }
-            HostMsg::Problem { detail, .. } => self.errors.push(detail),
-            HostMsg::Command { asked, .. } => self.commands.push(asked),
-            HostMsg::VolumeAsk { asked } => self.volume_asks.push(asked),
-            HostMsg::Audio { pcm, .. } => {
-                self.audio_bytes += pcm.len() as u64;
-                self.sound_between_fragments += u32::from(arrived.between_fragments);
-                if let Some(made) = pcm.first_chunk::<8>() {
-                    let made = u64::from_le_bytes(*made);
-                    let late = arrived.monotonic_ns.saturating_sub(made);
-                    self.sound_delays.push(Duration::from_nanos(late));
-                }
-                self.sound_gaps.event(arrived.at);
-            }
-            HostMsg::Error { text } => self.errors.push(text),
-            HostMsg::Notice { text } => self.notices.push(text),
-            HostMsg::FindSecret { secret } => self.find_secret = Some(secret),
-            HostMsg::Ping { .. } => self.pings += 1,
-            HostMsg::Goodbye { reason } => self.goodbye = Some(reason),
-            HostMsg::CursorShape { shape, w, h, .. } => {
-                self.arrivals.push(Arrival::Other("CursorShape"));
-                self.cursor_shapes.push((shape, (w, h)));
-                self.cursor_kept.retain(|s| *s != shape);
-                if self.cursor_kept.len() >= prostir_proto::CURSOR_SHAPES {
-                    self.cursor_kept.pop_front();
-                }
-                self.cursor_kept.push_back(shape);
-            }
-            HostMsg::CursorAt {
-                display,
-                u,
-                v,
-                shape,
-            } => {
-                self.arrivals.push(Arrival::Other("CursorAt"));
-                // The PC sends a look before the place that names it, and again once
-                // the headset may have let it go.
-                if shape != 0 && !self.cursor_kept.contains(&shape) {
-                    self.broken
-                        .push(format!("the pointer in look {shape}, which never came"));
-                }
-                self.cursor_at.push(CursorAt {
-                    display,
-                    u,
-                    v,
-                    shape,
-                });
-            }
-            other => self.arrivals.push(Arrival::Other(other_name(&other))),
-        }
-        self.round_trips.extend(arrived.round_trip);
-    }
-
-    /// The names of `displays`, and their states that changed since they were last
-    /// seen.
-    fn note_displays(&mut self, displays: &prostir_proto::state::Displays) {
-        for d in &displays.displays {
-            self.named.insert(d.id, d.name.clone());
-            let last = self.states.iter().rev().find(|(id, _)| *id == d.id);
-            if last.is_none_or(|(_, s)| *s != d.state) {
-                self.states.push((d.id, d.state.clone()));
-            }
-        }
-    }
-
-    /// A part of the state came (already in `pc`).
-    fn part(&mut self, msg: &HostMsg) {
-        match msg {
-            HostMsg::Displays { part } => {
-                self.note_displays(part);
-                let ids: Vec<DisplayId> = part.ids().collect();
-                self.arrivals.push(Arrival::Displays(ids.clone()));
-                let listed: Vec<DisplayId> = self.listed.clone();
-                for id in listed.iter().filter(|id| !ids.contains(id)) {
-                    self.removed.push(*id);
-                }
-                self.listed = ids;
-            }
-            HostMsg::Encoding { .. } => {
-                self.encoding_count += 1;
-                self.arrivals.push(Arrival::Other("Encoding"));
-            }
-            other => self.arrivals.push(Arrival::Other(other_name(other))),
-        }
-    }
-
-    /// The displays the PC has, as it listed them.
-    pub fn displays(&self) -> &[Display] {
-        self.pc.displays.as_ref().map_or(&[], |d| &d.displays)
-    }
-
-    pub fn display(&self, id: DisplayId) -> Option<&Display> {
-        self.displays().iter().find(|d| d.id == id)
-    }
-
-    /// The virtual monitors, in the order of the rows.
-    pub fn order(&self) -> Vec<DisplayId> {
-        self.displays()
-            .iter()
-            .filter(|d| d.is_virtual())
-            .map(|d| d.id)
-            .collect()
-    }
-
-    pub fn primary(&self) -> Option<DisplayId> {
-        self.pc.displays.as_ref()?.primary
-    }
-
-    pub fn encoding(&self) -> Option<&Encoding> {
-        self.pc.encoding.as_ref()
-    }
-
-    /// Every virtual monitor streams and shows a picture.
-    pub fn all_monitors_show(&self) -> bool {
-        let order = self.order();
-        !order.is_empty()
-            && order
-                .iter()
-                .all(|id| self.streams.get(id).is_some_and(Stream::has_picture))
-    }
-}
-
 /// A message's name, for [`Arrival::Other`].
 fn other_name(msg: &HostMsg) -> &'static str {
     match msg {
@@ -549,200 +240,6 @@ struct Arrived {
     round_trip: Option<Duration>,
     /// Another message was half way in when this one completed.
     between_fragments: bool,
-}
-
-/// The arrangement a fake headset keeps for the PC's editor, and how it answers the
-/// commands that change it: the rules a real headset has (its limits, `BUSY`, `STALE`)
-/// in their plainest form, so a test sees what the PC does with each answer. It puts
-/// a monitor where it is asked (within the limits) and nowhere else: no magnet, no
-/// neighbours making room.
-struct Arrangement {
-    scene: Scene,
-    /// The `seq` of the `Scene` that showed the last change made in the headset itself
-    /// (not by a command of the PC) to each monitor, by its PC (0: the PC the headset
-    /// is connected to) and number: what a `Place`'s `seen` is compared with.
-    moved: BTreeMap<(u8, u32), u32>,
-}
-
-impl Arrangement {
-    fn new(scene: Scene) -> Self {
-        Self {
-            scene,
-            moved: BTreeMap::new(),
-        }
-    }
-
-    fn flag(&self, bit: u8) -> bool {
-        self.scene.flags & bit != 0
-    }
-
-    fn set_flag(&mut self, bit: u8, on: bool) {
-        if on {
-            self.scene.flags |= bit;
-        } else {
-            self.scene.flags &= !bit;
-        }
-    }
-
-    fn spot_mut(&mut self, pc: u8, id: DisplayId) -> Option<&mut Spot> {
-        if pc == 0 {
-            self.scene.spots.iter_mut().find(|s| s.id == id)
-        } else {
-            self.scene
-                .others
-                .iter_mut()
-                .find(|o| o.pc == pc && o.spot.id == id)
-                .map(|o| &mut o.spot)
-        }
-    }
-
-    /// Every monitor, of this PC and the others'.
-    fn all(&self) -> impl Iterator<Item = &Spot> {
-        self.scene
-            .spots
-            .iter()
-            .chain(self.scene.others.iter().map(|o| &o.spot))
-    }
-
-    fn all_mut(&mut self) -> impl Iterator<Item = &mut Spot> {
-        self.scene
-            .spots
-            .iter_mut()
-            .chain(self.scene.others.iter_mut().map(|o| &mut o.spot))
-    }
-
-    fn held(&self) -> bool {
-        self.all().any(|s| s.flags & scene::spot::HELD != 0)
-    }
-
-    /// The next `Scene`, saying it answers command `ask`.
-    fn next(&mut self, ask: u32) -> Scene {
-        self.scene.seq += 1;
-        self.scene.ask = ask;
-        self.scene.clone()
-    }
-
-    /// What a command does here: its outcome, and the `Scene` to say before the reply
-    /// when it changed anything. `None` for a command that is not about the arrangement.
-    fn command(&mut self, req: ReqId, command: &Command) -> Option<(Outcome, Option<Scene>)> {
-        let failed = |code| Some((Outcome::failed(code, "the fake headset"), None));
-        let changed = |this: &mut Self| Some((Outcome::Done, Some(this.next(req.0))));
-        match command {
-            Command::Place {
-                pc,
-                id,
-                seen,
-                at,
-                distance,
-                width,
-                ..
-            } => {
-                let (near, far) = (self.scene.near, self.scene.far);
-                let (min, max) = (self.scene.width_min, self.scene.width_max);
-                let newest = self.scene.seq;
-                let cinema = self.flag(scene::flags::CINEMA);
-                let moved = self.moved.get(&(*pc, id.0)).copied().unwrap_or(0);
-                let Some(spot) = self.spot_mut(*pc, *id) else {
-                    return failed(ErrorCode::UNKNOWN_DISPLAY);
-                };
-                if *seen > newest
-                    || at.is_some_and(|a| !a.in_range())
-                    || *distance == Some(0)
-                    || *width == Some(0)
-                {
-                    return failed(ErrorCode::BAD_ARGUMENT);
-                }
-                if at.is_none() && distance.is_none() && width.is_none() {
-                    return Some((Outcome::Done, None));
-                }
-                if spot.flags & scene::spot::HELD != 0 || cinema {
-                    return failed(ErrorCode::BUSY);
-                }
-                if moved > *seen {
-                    return failed(ErrorCode::STALE);
-                }
-                if let Some(a) = at {
-                    spot.yaw = a.yaw;
-                    spot.pitch = a.pitch;
-                }
-                // The distance alone: the size it looks stays, so its size grows with it.
-                if let (Some(d), None) = (distance, width) {
-                    let d = (*d).clamp(near, far);
-                    let grow = f64::from(d) / f64::from(spot.distance);
-                    spot.width = ((f64::from(spot.width) * grow).round() as u32).clamp(min, max);
-                    spot.height = ((f64::from(spot.height) * grow).round() as u32).max(1);
-                    spot.distance = d;
-                } else if let Some(d) = distance {
-                    spot.distance = (*d).clamp(near, far);
-                }
-                if let Some(w) = width {
-                    let w = (*w).clamp(min, max);
-                    let ratio = f64::from(spot.height) / f64::from(spot.width);
-                    spot.height = ((f64::from(w) * ratio).round() as u32).max(1);
-                    spot.width = w;
-                }
-                changed(self)
-            }
-            Command::Curve { curve } => {
-                if *curve > scene::curve::STRONG {
-                    return failed(ErrorCode::BAD_ARGUMENT);
-                }
-                if !self.flag(scene::flags::CURVES) {
-                    return failed(ErrorCode::UNSUPPORTED);
-                }
-                self.scene.curve = *curve;
-                changed(self)
-            }
-            Command::Radius { radius } => {
-                let (near, far) = (self.scene.near, self.scene.far);
-                if *radius == 0 || *radius < near || *radius > far {
-                    return failed(ErrorCode::BAD_ARGUMENT);
-                }
-                if self.flag(scene::flags::CINEMA) || self.held() {
-                    return failed(ErrorCode::BUSY);
-                }
-                // Everything about the eye, cut short where a monitor would leave its
-                // limits.
-                let (min, max) = (self.scene.width_min, self.scene.width_max);
-                let (mut lowest, mut highest) = (0.0f64, f64::INFINITY);
-                for spot in self.all() {
-                    let (d, w) = (f64::from(spot.distance), f64::from(spot.width));
-                    lowest = lowest.max(f64::from(near) / d).max(f64::from(min) / w);
-                    highest = highest.min(f64::from(far) / d).min(f64::from(max) / w);
-                }
-                let wanted = f64::from(*radius) / f64::from(self.scene.radius);
-                let grow = wanted.clamp(lowest, highest.max(lowest));
-                let scaled = |n: u32| ((f64::from(n) * grow).round() as u32).max(1);
-                for spot in self.all_mut() {
-                    spot.distance = scaled(spot.distance);
-                    spot.width = scaled(spot.width);
-                    spot.height = scaled(spot.height);
-                }
-                self.scene.radius = scaled(self.scene.radius);
-                changed(self)
-            }
-            Command::Preset { preset } => {
-                if *preset > scene::mode::LYING {
-                    return failed(ErrorCode::BAD_ARGUMENT);
-                }
-                self.scene.mode = *preset;
-                changed(self)
-            }
-            Command::Follow { on } => {
-                self.set_flag(scene::flags::FOLLOW, *on);
-                changed(self)
-            }
-            Command::Cinema { on } => {
-                self.set_flag(scene::flags::CINEMA, *on);
-                changed(self)
-            }
-            Command::Lock { on } => {
-                self.set_flag(scene::flags::LOCKED, *on);
-                changed(self)
-            }
-            _ => None,
-        }
-    }
 }
 
 /// A scene for a fake headset to start from: two monitors of the PC it connects to
@@ -815,7 +312,7 @@ struct Shared {
 impl Shared {
     fn wait_while_stalled(&self) {
         loop {
-            let until = *self.stalled_until.lock().unwrap();
+            let until = *lock(&self.stalled_until);
             match until.map(|t| t.saturating_duration_since(Instant::now())) {
                 Some(left) if !left.is_zero() => std::thread::sleep(left),
                 _ => return,
@@ -849,6 +346,59 @@ impl SocketOptions for SmallReceiveBuffer {
     }
 
     fn set_pace(&self, _stream: &TcpStream, _bytes_per_sec: u64) {}
+}
+
+/// A TCP connection to `to` from the address `from` of this machine (127.0.0.2, say),
+/// which the standard library cannot make: the PC tells devices apart by address, and
+/// every connection to a loopback address would come from 127.0.0.1. Linux only, where
+/// the whole of 127.0.0.0/8 is this machine and the end-to-end tests run.
+#[cfg(target_os = "linux")]
+pub fn connect_from(from: Ipv4Addr, to: SocketAddr) -> std::io::Result<TcpStream> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let SocketAddr::V4(to) = to else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "connecting from an IPv4 address to an IPv6 one",
+        ));
+    };
+    let at = |ip: Ipv4Addr, port: u16| libc::sockaddr_in {
+        sin_family: libc::AF_INET as libc::sa_family_t,
+        sin_port: port.to_be(),
+        sin_addr: libc::in_addr {
+            s_addr: u32::from(ip).to_be(),
+        },
+        sin_zero: [0; 8],
+    };
+    let len = size_of::<libc::sockaddr_in>() as libc::socklen_t;
+    // Closed on exec, so that a PC the test starts does not keep it open.
+    // SAFETY: socket takes no pointers; a negative result is an error, checked below.
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `fd` is a socket just made, and nothing else owns or closes it.
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    let local = at(from, 0);
+    // SAFETY: an open socket, and a sockaddr_in of `len` bytes that lives through the
+    // call.
+    if unsafe { libc::bind(socket.as_raw_fd(), (&raw const local).cast(), len) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let remote = at(*to.ip(), to.port());
+    // SAFETY: as for bind just above.
+    if unsafe { libc::connect(socket.as_raw_fd(), (&raw const remote).cast(), len) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(TcpStream::from(socket))
+}
+
+/// Elsewhere a connection comes from the address the system picks.
+#[cfg(not(target_os = "linux"))]
+pub fn connect_from(_from: Ipv4Addr, _to: SocketAddr) -> std::io::Result<TcpStream> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "connecting from a chosen address needs Linux",
+    ))
 }
 
 /// `CLOCK_MONOTONIC` now, in nanoseconds (the clock the fake desktop stamps sound with).
@@ -892,7 +442,9 @@ impl FakeHeadset {
     /// and keeps it in `keys`, as the Quest app keeps it to ask for this PC.
     pub fn learn_find_secret(&mut self, keys: &mut Keys, timeout: Duration) -> Result<()> {
         self.wait(timeout, "the find secret", |v| v.find_secret.is_some())?;
-        let secret = self.view.find_secret.expect("waited for it");
+        let Some(secret) = self.view.find_secret else {
+            unreachable!("`wait` says it only once the secret has come");
+        };
         keys.learn_find_secret(self.pc_key, secret)
     }
 
@@ -988,7 +540,50 @@ impl FakeHeadset {
         pairing: Option<&mut dyn FnMut() -> String>,
     ) -> Result<Self, ConnectError> {
         let app = prostir_proto::app_version(env!("CARGO_PKG_VERSION"));
-        Self::open(addr, keys, pairing, None, &app, &Self::state(), &[])
+        let state = Self::state();
+        let how = How {
+            pairing,
+            ..How::new(&app, &state)
+        };
+        Self::open(addr, keys, how)
+    }
+
+    /// As [`FakeHeadset::connect`] from the address `from` of this machine (127.0.0.2,
+    /// say), so that the PC sees it come from another device than 127.0.0.1. Linux
+    /// only (see [`connect_from`]).
+    pub fn connect_from(
+        from: Ipv4Addr,
+        addr: SocketAddr,
+        keys: &mut Keys,
+        pairing: Option<&mut dyn FnMut() -> String>,
+    ) -> Result<Self, ConnectError> {
+        let app = prostir_proto::app_version(env!("CARGO_PKG_VERSION"));
+        let state = Self::state();
+        let how = How {
+            pairing,
+            from: Some(from),
+            ..How::new(&app, &state)
+        };
+        Self::open(addr, keys, how)
+    }
+
+    /// As [`FakeHeadset::connect`] for a trusted headset whose connection delivers the
+    /// lanes in an order of their own both ways, from the welcome on, as a transport
+    /// with a stream for each lane may (see `prostir_proto::link::shuffle`): the
+    /// order of each lane is kept, none between lanes. The PC's messages of other
+    /// lanes that come before its snapshot are taken after it.
+    pub fn connect_shuffled(
+        addr: SocketAddr,
+        keys: &mut Keys,
+        seed: u64,
+    ) -> Result<Self, ConnectError> {
+        let app = prostir_proto::app_version(env!("CARGO_PKG_VERSION"));
+        let state = Self::state();
+        let how = How {
+            shuffle: Some(seed),
+            ..How::new(&app, &state)
+        };
+        Self::open(addr, keys, how)
     }
 
     /// As [`FakeHeadset::connect`] for a trusted headset whose `Prefs` part in `Open`
@@ -1000,13 +595,18 @@ impl FakeHeadset {
         tail: &[u8],
     ) -> Result<Self, ConnectError> {
         let app = prostir_proto::app_version(env!("CARGO_PKG_VERSION"));
-        Self::open(addr, keys, None, None, &app, &Self::state(), tail)
+        let state = Self::state();
+        let how = How {
+            prefs_tail: tail,
+            ..How::new(&app, &state)
+        };
+        Self::open(addr, keys, how)
     }
 
     /// As [`FakeHeadset::connect`] for a trusted headset whose app says it is `app` in
     /// its hello (another build, say).
     pub fn connect_as(addr: SocketAddr, keys: &mut Keys, app: &str) -> Result<Self, ConnectError> {
-        Self::open(addr, keys, None, None, app, &Self::state(), &[])
+        Self::open(addr, keys, How::new(app, &Self::state()))
     }
 
     /// As [`FakeHeadset::connect`] for a trusted headset that says `state` about
@@ -1017,7 +617,7 @@ impl FakeHeadset {
         state: &HeadsetState,
     ) -> Result<Self, ConnectError> {
         let app = prostir_proto::app_version(env!("CARGO_PKG_VERSION"));
-        Self::open(addr, keys, None, None, &app, state, &[])
+        Self::open(addr, keys, How::new(&app, state))
     }
 
     /// As [`FakeHeadset::connect`] for a trusted headset that reads at most
@@ -1028,26 +628,24 @@ impl FakeHeadset {
         bytes_per_sec: u64,
     ) -> Result<Self, ConnectError> {
         let app = prostir_proto::app_version(env!("CARGO_PKG_VERSION"));
-        Self::open(
-            addr,
-            keys,
-            None,
-            Some(bytes_per_sec),
-            &app,
-            &Self::state(),
-            &[],
-        )
+        let state = Self::state();
+        let how = How {
+            read_rate: Some(bytes_per_sec),
+            ..How::new(&app, &state)
+        };
+        Self::open(addr, keys, how)
     }
 
-    fn open(
-        addr: SocketAddr,
-        keys: &mut Keys,
-        mut pairing: Option<&mut dyn FnMut() -> String>,
-        read_rate: Option<u64>,
-        app: &str,
-        state: &HeadsetState,
-        prefs_tail: &[u8],
-    ) -> Result<Self, ConnectError> {
+    fn open(addr: SocketAddr, keys: &mut Keys, how: How<'_, '_>) -> Result<Self, ConnectError> {
+        let How {
+            mut pairing,
+            read_rate,
+            app,
+            state,
+            prefs_tail,
+            shuffle: shuffled,
+            from,
+        } = how;
         let mut opening = state.open().map_err(|e| anyhow!("{e}"))?;
         if let ClientMsg::Open { parts } = &mut opening {
             let prefs = prefs_tag();
@@ -1055,31 +653,47 @@ impl FakeHeadset {
                 part.body.extend_from_slice(prefs_tail);
             }
         }
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
+        let stream = match from {
+            Some(from) => connect_from(from, addr)?,
+            None => TcpStream::connect_timeout(&addr, Duration::from_secs(5))?,
+        };
         stream.set_read_timeout(Some(REPLY))?;
         let options: Arc<dyn SocketOptions> = match read_rate {
             Some(_) => Arc::new(SmallReceiveBuffer),
             None => Arc::new(Plain),
         };
+        // A tool to test the PC with: it goes on with any PC, also one it is to pair
+        // with or to be refused by, unlike the headset app.
         let Link {
             mut sender,
             mut receiver,
             closer,
             peer,
-        } = NoiseTcp::connect(stream, &keys.identity, options)?;
+        } = NoiseTcp::connect(stream, &keys.identity, options, |_| true)?;
+        // Versions first, before pairing.
+        handshake::send_hello(&mut *sender, app)?;
+        let (version, language) = match handshake::read_answer(&mut *receiver)? {
+            Answer::Welcome { version, language } => (version, language),
+            Answer::Incompatible { protocol, app } => {
+                return Err(ConnectError::Incompatible { protocol, app });
+            }
+        };
+        // Packets from here on: lanes to shuffle.
+        if let Some(seed) = shuffled {
+            (sender, receiver) = crate::shuffled(sender, receiver, seed, REPLY)?;
+        }
         let mut packets = HostMsg::assembler();
         let mut ends = Ends {
             rx: &mut *receiver,
             tx: &mut *sender,
             packets: &mut packets,
         };
-        let (version, language, pc) =
-            open(&mut ends, keys, &peer, addr, &mut pairing, app, &opening)?;
+        let (pc, early) = open(&mut ends, keys, &peer, addr, &mut pairing, &opening)?;
         receiver.set_idle_limit(Some(SILENCE));
         let writer = Arc::new(Mutex::new(sender));
         let shared = Arc::new(Shared::default());
-        shared.profiles.lock().unwrap().clone_from(&state.profiles);
-        *shared.arrangement.lock().unwrap() = state
+        lock(&shared.profiles).clone_from(&state.profiles);
+        *lock(&shared.arrangement) = state
             .scene
             .as_deref()
             .filter(|_| {
@@ -1091,20 +705,23 @@ impl FakeHeadset {
             .cloned()
             .map(Arrangement::new);
         if let Some(v) = state.volume {
-            *shared.volume.lock().unwrap() = Some((
+            *lock(&shared.volume) = Some((
                 HeadsetVolume::new(v.level, v.muted),
                 Steps::new(VOLUME_STEPS),
             ));
         }
         let incoming = spawn_reader(
-            receiver,
-            packets,
-            writer.clone(),
-            shared.clone(),
+            Reading {
+                receiver,
+                packets,
+                early,
+            },
+            Arc::clone(&writer),
+            Arc::clone(&shared),
             closer.clone(),
             read_rate,
         )?;
-        spawn_pinger(writer.clone(), shared.clone())?;
+        spawn_pinger(Arc::clone(&writer), Arc::clone(&shared))?;
         let listed = pc
             .displays
             .iter()
@@ -1119,6 +736,7 @@ impl FakeHeadset {
                 let mut view = View {
                     pc,
                     listed,
+                    shuffled: shuffled.is_some(),
                     ..View::default()
                 };
                 if let Some(displays) = view.pc.displays.clone() {
@@ -1157,7 +775,7 @@ impl FakeHeadset {
 
     /// Sends `msg` to the PC.
     pub fn send(&mut self, msg: &ClientMsg) -> Result<()> {
-        send(&mut **self.writer.lock().unwrap(), msg.clone())?;
+        send(&mut **lock(&self.writer), msg.clone())?;
         Ok(())
     }
 
@@ -1165,7 +783,7 @@ impl FakeHeadset {
     /// message with fields this build does not know (see `prostir_proto`, "The tail"),
     /// in the lane `msg` goes in.
     pub fn send_with_tail(&mut self, msg: &ClientMsg, tail: &[u8]) -> Result<()> {
-        send_with_tail(&mut **self.writer.lock().unwrap(), msg, tail)?;
+        send_with_tail(&mut **lock(&self.writer), msg, tail)?;
         Ok(())
     }
 
@@ -1193,7 +811,7 @@ impl FakeHeadset {
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => {
                 self.view.closed = true;
-                self.view.end = *self.shared.end.lock().unwrap();
+                self.view.end = *lock(&self.shared.end);
                 bail!("the PC closed the connection")
             }
         }
@@ -1271,16 +889,12 @@ impl FakeHeadset {
 
     /// Neither reads nor sends for `time` from now, as when its Wi-Fi freezes.
     pub fn stall(&self, time: Duration) {
-        *self.shared.stalled_until.lock().unwrap() = Some(Instant::now() + time);
+        *lock(&self.shared.stalled_until) = Some(Instant::now() + time);
     }
 
     /// The volume buttons of the headset: its own change, told to the PC.
     pub fn press_volume(&mut self, level: u8) -> Result<()> {
-        let changed = self
-            .shared
-            .volume
-            .lock()
-            .unwrap()
+        let changed = lock(&self.shared.volume)
             .as_mut()
             .and_then(|(v, _)| v.changed_here(level, false));
         if let Some(part) = changed {
@@ -1291,10 +905,7 @@ impl FakeHeadset {
 
     /// The headset's volume now.
     pub fn volume(&self) -> Option<u8> {
-        self.shared
-            .volume
-            .lock()
-            .unwrap()
+        lock(&self.shared.volume)
             .as_ref()
             .map(|(v, _)| v.now().level)
     }
@@ -1302,7 +913,7 @@ impl FakeHeadset {
     /// The headset's system volume has `steps` above silence from now on
     /// ([`VOLUME_STEPS`] until then).
     pub fn set_volume_steps(&self, steps: u8) {
-        if let Some((_, s)) = self.shared.volume.lock().unwrap().as_mut() {
+        if let Some((_, s)) = lock(&self.shared.volume).as_mut() {
             *s = Steps::new(steps);
         }
     }
@@ -1332,13 +943,13 @@ impl FakeHeadset {
     /// Answers the PC's commands with `code` from now on (a profile it does not have,
     /// say).
     pub fn refuse_commands(&self, code: ErrorCode) {
-        *self.shared.refuse.lock().unwrap() = Some(code);
+        *lock(&self.shared.refuse) = Some(code);
     }
 
     /// Answers the PC's commands with `tail` after the reply's fields from now on, as a
     /// newer headset would (see `prostir_proto`, "The tail").
     pub fn reply_with_tail(&self, tail: &[u8]) {
-        tail.clone_into(&mut self.shared.reply_tail.lock().unwrap());
+        tail.clone_into(&mut lock(&self.shared.reply_tail));
     }
 
     /// Leaves the PC's commands unanswered from now on, as a headset that hangs would.
@@ -1351,16 +962,17 @@ impl FakeHeadset {
         self.shared.cut_mid_message.store(true, Ordering::Relaxed);
     }
 
-    /// Sends `record` as it is, a broken packet say.
+    /// Sends `record` as it is, a broken packet say, in the lane it names.
     pub fn send_record(&self, record: &[u8]) -> Result<()> {
-        self.writer.lock().unwrap().send(&[record])?;
+        let lane = record.get(1).copied().unwrap_or(lane::CONTROL);
+        lock(&self.writer).send(lane, Class::Reliable, &[record])?;
         Ok(())
     }
 
     /// The arrangement the headset keeps now, with what the PC's editor changed in it
     /// (see [`FakeHeadset::state_with_scene`]); `None` for a headset that shows none.
     pub fn scene(&self) -> Option<Scene> {
-        let kept = self.shared.arrangement.lock().unwrap();
+        let kept = lock(&self.shared.arrangement);
         kept.as_ref().map(|a| a.scene.clone())
     }
 
@@ -1400,7 +1012,7 @@ impl FakeHeadset {
         id: DisplayId,
         change: impl FnOnce(&mut Arrangement, &mut Spot),
     ) -> Result<Scene> {
-        let mut kept = self.shared.arrangement.lock().unwrap();
+        let mut kept = lock(&self.shared.arrangement);
         let Some(a) = kept.as_mut() else {
             bail!("this fake headset shows no arrangement");
         };
@@ -1408,7 +1020,10 @@ impl FakeHeadset {
             bail!("no monitor {id} of PC {pc} in the arrangement");
         };
         change(a, &mut spot);
-        *a.spot_mut(pc, id).expect("it was there") = spot;
+        let Some(place) = a.spot_mut(pc, id) else {
+            bail!("monitor {id} of PC {pc} left the arrangement while it was being changed");
+        };
+        *place = spot;
         // A hand moves a monitor while any is in one.
         let moving = a.held();
         a.set_flag(scene::flags::MOVING, moving);
@@ -1424,7 +1039,7 @@ impl FakeHeadset {
     /// the connection closed once the PC closed it (or after `GOODBYE_WAIT`).
     pub fn leave(mut self, reason: prostir_proto::HeadsetGoodbye) -> Result<()> {
         {
-            let mut w = self.writer.lock().unwrap();
+            let mut w = lock(&self.writer);
             send(
                 &mut **w,
                 ClientMsg::Goodbye {
@@ -1447,11 +1062,10 @@ impl Drop for FakeHeadset {
     }
 }
 
-/// Sends `msg` whole: up streams in the sound lane, everything else in the control
-/// one.
+/// Sends `msg` whole in its lane and class.
 fn send(tx: &mut dyn RecordSender, msg: ClientMsg) -> std::io::Result<()> {
-    let lane = lane_of(&msg);
-    packet::send_whole(tx, lane, msg.encode()?, FRAGMENT)
+    let (lane, class) = (lane_of(&msg), class_of(&msg));
+    packet::send_whole(tx, lane, class, msg.encode()?, FRAGMENT)
 }
 
 /// Sends `msg` whole with `tail` after its fields, in the lane it goes in.
@@ -1460,15 +1074,59 @@ fn send_with_tail(tx: &mut dyn RecordSender, msg: &ClientMsg, tail: &[u8]) -> st
     msg.write(&mut bytes)?;
     bytes.extend_from_slice(tail);
     let longer = packet::Encoded::new(bytes[0], &[], bytes.split_off(5))?;
-    packet::send_whole(tx, lane_of(msg), longer, FRAGMENT)
+    packet::send_whole(tx, lane_of(msg), class_of(msg), longer, FRAGMENT)
 }
 
-/// The lane `msg` goes in: up streams in the sound lane, everything else in the
-/// control one.
+/// The lane `msg` goes in, as the headset app has it: up streams and the frames shown
+/// in the sound lane, everything else in the control one.
 fn lane_of(msg: &ClientMsg) -> u8 {
     match msg {
-        ClientMsg::UpStart { .. } | ClientMsg::Up { .. } | ClientMsg::UpEnd { .. } => lane::SOUND,
+        ClientMsg::UpStart { .. }
+        | ClientMsg::Up { .. }
+        | ClientMsg::UpEnd { .. }
+        | ClientMsg::FrameShown { .. } => lane::SOUND,
         _ => lane::CONTROL,
+    }
+}
+
+/// What `msg` may go through on the way, as the headset app says it.
+fn class_of(msg: &ClientMsg) -> Class {
+    match msg {
+        ClientMsg::Up { .. } => Class::Droppable,
+        ClientMsg::FrameShown { id, .. } => Class::Latest(id.0),
+        _ => Class::Reliable,
+    }
+}
+
+/// How a fake headset connects, apart from where to and with which keys.
+struct How<'a, 'p> {
+    /// Pairs with the code this gives where the PC does not know the headset.
+    pairing: Option<&'p mut dyn FnMut() -> String>,
+    /// Reads at most this many bytes a second.
+    read_rate: Option<u64>,
+    /// The app version its hello says.
+    app: &'a str,
+    /// What it says about itself in `Open`.
+    state: &'a HeadsetState,
+    /// Bytes after the fields of its `Prefs` in `Open`.
+    prefs_tail: &'a [u8],
+    /// The seed of the lanes' order, when they are shuffled.
+    shuffle: Option<u64>,
+    /// The address of this machine it connects from, if not the one the system picks.
+    from: Option<Ipv4Addr>,
+}
+
+impl<'a> How<'a, '_> {
+    fn new(app: &'a str, state: &'a HeadsetState) -> Self {
+        Self {
+            pairing: None,
+            read_rate: None,
+            app,
+            state,
+            prefs_tail: &[],
+            shuffle: None,
+            from: None,
+        }
     }
 }
 
@@ -1497,30 +1155,25 @@ fn prefs_tag() -> u8 {
     }
     .to_part()
     .and_then(Result::ok)
-    .map(|part| part.tag)
-    .expect("Prefs is a part of the headset's state")
+    .map_or_else(
+        || unreachable!("Prefs is a part of the headset's state"),
+        |part| part.tag,
+    )
 }
 
-/// Says hello, pairs if asked to and possible, and opens the session with `open` (the
-/// headset's state): the PC's protocol version, language and state (its snapshot,
-/// which must come first).
+/// After the versions, pairs if asked to and possible, and opens the session with
+/// `open` (the headset's state): the PC's state (its snapshot), and the messages of
+/// its streams and sound that came before it. The PC sends those after the snapshot,
+/// but in lanes of their own, which may overtake the control lane: they are taken
+/// once the snapshot is, as the headset app takes them.
 fn open(
     ends: &mut Ends<'_>,
     keys: &mut Keys,
     peer: &PeerInfo,
     addr: SocketAddr,
     pairing: &mut Option<&mut dyn FnMut() -> String>,
-    app: &str,
     open: &ClientMsg,
-) -> Result<(u32, String, PcState), ConnectError> {
-    // Versions first, before pairing.
-    handshake::send_hello(ends.tx, app)?;
-    let (version, language) = match handshake::read_answer(ends.rx)? {
-        Answer::Welcome { version, language } => (version, language),
-        Answer::Incompatible { protocol, app } => {
-            return Err(ConnectError::Incompatible { protocol, app });
-        }
-    };
+) -> Result<(PcState, Vec<HostMsg>), ConnectError> {
     if !keys.trusted.contains(&peer.key)
         && let Some(code) = pairing.as_mut()
     {
@@ -1531,6 +1184,7 @@ fn open(
     // The PC is trusted from here: its snapshot may be as big as it needs.
     ends.packets.set_limits(HostMsg::limits(true));
     let mut refused = None;
+    let mut early = Vec::new();
     loop {
         let msg = match ends.recv() {
             Ok(msg) => msg,
@@ -1545,8 +1199,12 @@ fn open(
         match msg {
             HostMsg::Snapshot { parts } => {
                 let pc = PcState::from_snapshot(&parts).map_err(|e| anyhow!("snapshot: {e}"))?;
-                return Ok((version, language, pc));
+                return Ok((pc, early));
             }
+            HostMsg::StreamStart { .. }
+            | HostMsg::Frame { .. }
+            | HostMsg::StreamEnd { .. }
+            | HostMsg::Audio { .. } => early.push(msg),
             HostMsg::Error { text } => refused = Some(text),
             HostMsg::PairingRequired => {
                 let Some(code) = pairing.as_mut() else {
@@ -1561,226 +1219,6 @@ fn open(
             other => return Err(anyhow!("unexpected {other:?} before the snapshot").into()),
         }
     }
-}
-
-/// Reads everything the PC sends on a thread of its own, acknowledging frames as
-/// shown (at most every [`ACK_EVERY`] per stream). The channel closes with the
-/// connection.
-fn spawn_reader(
-    mut receiver: Box<dyn RecordReceiver>,
-    mut packets: Assembler,
-    writer: Arc<Mutex<Box<dyn RecordSender>>>,
-    shared: Arc<Shared>,
-    closer: Closer,
-    read_rate: Option<u64>,
-) -> std::io::Result<Receiver<Arrived>> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("fake-headset".into())
-        .spawn(move || {
-            // However reading stops, the connection closes with it, as in the Quest app.
-            struct Close(Closer);
-            impl Drop for Close {
-                fn drop(&mut self) {
-                    self.0.close();
-                }
-            }
-            let _close = Close(closer.clone());
-            let mut acked: BTreeMap<DisplayId, Instant> = BTreeMap::new();
-            // Bytes read but not yet waited for, when reading at a set rate.
-            let mut unpaid = 0u64;
-            loop {
-                shared.wait_while_stalled();
-                let record = match receiver.recv() {
-                    Ok(record) => record,
-                    Err(e) => {
-                        *shared.end.lock().unwrap() = Some(e.kind());
-                        return;
-                    }
-                };
-                if let Some(rate) = read_rate {
-                    unpaid += record.len() as u64;
-                    let owed = Duration::from_secs_f64(unpaid as f64 / rate as f64);
-                    if owed >= Duration::from_millis(2) {
-                        std::thread::sleep(owed);
-                        unpaid = 0;
-                    }
-                }
-                let complete = match packets.push(record) {
-                    Ok(complete) => complete,
-                    Err(e) => {
-                        *shared.end.lock().unwrap() = Some(std::io::Error::from(e).kind());
-                        return;
-                    }
-                };
-                let Some(m) = complete else {
-                    // Half a message in: hang up now if asked to.
-                    if shared.cut_mid_message.load(Ordering::Relaxed) {
-                        *shared.end.lock().unwrap() = Some(std::io::ErrorKind::ConnectionAborted);
-                        return;
-                    }
-                    continue;
-                };
-                let between_fragments = packets.assembling() > 0;
-                let msg = match HostMsg::from_message(m) {
-                    Ok(Some(msg)) => msg,
-                    Ok(None) => continue,
-                    Err(e) => {
-                        *shared.end.lock().unwrap() = Some(e.kind());
-                        return;
-                    }
-                };
-                let (at, monotonic_ns) = (Instant::now(), monotonic_ns());
-                let mut round_trip = None;
-                match &msg {
-                    // Answered at once, from here, as the Quest app does.
-                    HostMsg::Ping { seq } => {
-                        let pong = ClientMsg::Pong { seq: *seq };
-                        let _ = send(&mut **writer.lock().unwrap(), pong);
-                    }
-                    HostMsg::Pong { seq } => {
-                        round_trip = shared.pings.lock().unwrap().pong(*seq, at);
-                    }
-                    // Takes the PC's level as the headset app does (to its next step
-                    // the way the slider moved), unless its own change crossed it.
-                    HostMsg::VolumeAsk { asked } => {
-                        let answer = shared.volume.lock().unwrap().as_mut().map(|(v, s)| {
-                            let level = v.now().level;
-                            v.asked(asked, |to, muted| (s.take(level, to, at), muted))
-                        });
-                        if let Some(part) = answer {
-                            let _ = send(&mut **writer.lock().unwrap(), ClientMsg::Volume { part });
-                        }
-                    }
-                    // Done, as far as a fake headset does anything; a kind it does not
-                    // know is unsupported, as the Quest app answers it.
-                    HostMsg::Command { req, asked } if !shared.silent.load(Ordering::Relaxed) => {
-                        let refused = *shared.refuse.lock().unwrap();
-                        let outcome = match asked {
-                            Asked::Known(_) if let Some(code) = refused => {
-                                Outcome::failed(code, "refused by the fake headset")
-                            }
-                            // The arrangement's commands: the scene first, then the reply.
-                            Asked::Known(command) => {
-                                let done = shared
-                                    .arrangement
-                                    .lock()
-                                    .unwrap()
-                                    .as_mut()
-                                    .and_then(|a| a.command(*req, command));
-                                match done {
-                                    Some((outcome, scene)) => {
-                                        if let Some(part) = scene {
-                                            let msg = ClientMsg::Scene { part };
-                                            let _ = send(&mut **writer.lock().unwrap(), msg);
-                                        }
-                                        outcome
-                                    }
-                                    None => Outcome::Done,
-                                }
-                            }
-                            Asked::Unknown { .. } => Outcome::failed(ErrorCode::UNSUPPORTED, ""),
-                        };
-                        // "No limits" changes its preferences, which it says first, as
-                        // the Quest app does.
-                        if let (Asked::Known(Command::NoLimits { on }), Outcome::Done) =
-                            (asked, &outcome)
-                        {
-                            let part = Prefs {
-                                no_limits: *on,
-                                ..Prefs::default()
-                            };
-                            let _ = send(&mut **writer.lock().unwrap(), ClientMsg::Prefs { part });
-                        }
-                        // A profile named anew (by its number), said before the answer.
-                        let renamed = match (asked, &outcome) {
-                            (
-                                Asked::Known(Command::RenameProfile { profile, name }),
-                                Outcome::Done,
-                            ) => {
-                                let mut profiles = shared.profiles.lock().unwrap();
-                                profile
-                                    .parse::<usize>()
-                                    .ok()
-                                    .and_then(|n| {
-                                        profiles.as_mut()?.list.get_mut(n.checked_sub(1)?)
-                                    })
-                                    .map(|p| name.trim().clone_into(&mut p.name))
-                                    .and_then(|()| profiles.clone())
-                            }
-                            _ => None,
-                        };
-                        let outcome = match (asked, renamed) {
-                            (_, Some(part)) => {
-                                let _ = send(
-                                    &mut **writer.lock().unwrap(),
-                                    ClientMsg::Profiles { part },
-                                );
-                                outcome
-                            }
-                            (Asked::Known(Command::RenameProfile { profile, .. }), None)
-                                if outcome == Outcome::Done =>
-                            {
-                                Outcome::failed(ErrorCode::NO_SUCH_PROFILE, profile)
-                            }
-                            _ => outcome,
-                        };
-                        let reply = ClientMsg::Reply { req: *req, outcome };
-                        let tail = shared.reply_tail.lock().unwrap().clone();
-                        let _ = send_with_tail(&mut **writer.lock().unwrap(), &reply, &tail);
-                    }
-                    _ => {}
-                }
-                if let HostMsg::Frame {
-                    id,
-                    generation,
-                    seq,
-                    ..
-                } = &msg
-                    && acked.get(id).is_none_or(|t| t.elapsed() >= ACK_EVERY)
-                {
-                    acked.insert(*id, Instant::now());
-                    let shown = ClientMsg::FrameShown {
-                        id: *id,
-                        generation: *generation,
-                        seq: *seq,
-                    };
-                    let _ = send(&mut **writer.lock().unwrap(), shown);
-                }
-                let arrived = Arrived {
-                    msg,
-                    at,
-                    monotonic_ns,
-                    round_trip,
-                    between_fragments,
-                };
-                if tx.send(arrived).is_err() {
-                    return;
-                }
-            }
-        })?;
-    Ok(rx)
-}
-
-/// Pings the PC every [`PING_EVERY`] (but not while stalled) until the connection
-/// closes.
-fn spawn_pinger(
-    writer: Arc<Mutex<Box<dyn RecordSender>>>,
-    shared: Arc<Shared>,
-) -> std::io::Result<()> {
-    std::thread::Builder::new()
-        .name("fake-headset-ping".into())
-        .spawn(move || {
-            loop {
-                std::thread::sleep(PING_EVERY);
-                shared.wait_while_stalled();
-                let seq = shared.pings.lock().unwrap().ping(Instant::now());
-                if send(&mut **writer.lock().unwrap(), ClientMsg::Ping { seq }).is_err() {
-                    return;
-                }
-            }
-        })?;
-    Ok(())
 }
 
 /// Pairs with the code this headset shows (the person at the PC types it), waiting
@@ -1827,7 +1265,7 @@ fn exchange_codes(
         tag: confirmation(&key, "headset", peer, &identity.public),
     })?;
     match ends.recv()? {
-        HostMsg::PairResult { tag: Some(tag) }
+        HostMsg::PairResult { tag: Some(tag), .. }
             if tags_match(&tag, &confirmation(&key, "pc", peer, &identity.public)) =>
         {
             Ok(())
@@ -1841,7 +1279,7 @@ fn exchange_codes(
 
 #[cfg(test)]
 mod tests {
-    use prostir_proto::state::{DisplayKind, Displays, Mode};
+    use prostir_proto::state::{Display, DisplayKind, DisplayState, Displays, Mode};
 
     use super::*;
 
@@ -1871,6 +1309,7 @@ mod tests {
             part: Displays {
                 displays,
                 primary: None,
+                arranged: 0,
             },
         }
     }

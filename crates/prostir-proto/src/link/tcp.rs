@@ -23,6 +23,13 @@
 //!   message (both inside the length). Nonces are counters, one per direction, from 0.
 //! * Each direction changes its key (Noise `Rekey()`) after every [`REKEY_EVERY`] records
 //!   of that direction: both ends count, nothing is sent for it (see `Count`).
+//! * The headset sends the third message, and with it its long-term key, only to a PC
+//!   its caller goes on with once the second message showed the PC's key; to any other
+//!   it closes the connection there ([`KeyWithheld`]).
+//! * Each side refuses a key of the other's, ephemeral or long-term, that is of low
+//!   order ([`secure::low_order`]): no honest device sends one, and a Diffie-Hellman
+//!   result with it is all zeros. The ephemeral key travels in the clear at the start
+//!   of its message, so the PC checks it before any other work.
 //!
 //! Older builds (0.1, and development builds before this suite) speak the classic suite
 //! (`Noise_XX_25519_AESGCM_BLAKE2s`, no prologue, empty payloads), whose first message is
@@ -44,9 +51,11 @@ use std::time::{Duration, Instant};
 use snow::{HandshakeState, StatelessTransportState};
 
 use super::kem::{self, KeyPair};
-use super::{Closer, Link, LinkInfo, MAX_RECORD, PeerInfo, RecordReceiver, RecordSender, Via};
+use super::{
+    Class, Closer, Link, LinkInfo, MAX_RECORD, PeerInfo, RecordReceiver, RecordSender, Via,
+};
 use crate::handshake::{self, First};
-use crate::secure::Identity;
+use crate::secure::{self, Identity};
 use crate::{HostMsg, PROTOCOL_VERSION};
 
 /// AES-GCM rather than ChaChaPoly: both CPUs have hardware AES (AES-NI, ARMv8 crypto),
@@ -75,8 +84,10 @@ const THIRD: usize = 48 + 16;
 const MAX_NOISE: usize = 65535;
 /// A write the network does not take within this ends the connection.
 pub const WRITE_LIMIT: Duration = Duration::from_secs(5);
-/// How many records of one direction go under one key: 2^20, well under the 2^24.5
-/// records TLS 1.3 allows one AES-GCM key. The end-to-end tests' build (feature
+/// How many records of one direction go under one key: 2^20. Counted in AES blocks,
+/// which is what the limit is about: a record holds at most 64 KiB, 2^12 blocks, so
+/// one key encrypts at most 2^32 blocks, under the about 2^34.5 blocks TLS 1.3 allows
+/// one AES-GCM key (2^24.5 records of 16 KiB). The end-to-end tests' build (feature
 /// `rekey-often`) changes keys every 64 records, so that a short session crosses the
 /// limit many times; it then cannot talk to any other build past its 64th record.
 pub const REKEY_EVERY: u64 = if cfg!(feature = "rekey-often") {
@@ -131,12 +142,26 @@ impl NoiseTcp {
     /// The headset's side: `stream` is connected to the PC. The handshake waits as
     /// long as the stream's read timeout allows. A PC of an older suite gives an error
     /// [`OlderPc::is`] knows.
+    ///
+    /// The PC's message shows its key before the headset's last message shows the
+    /// headset's own: `go_on` is asked with the PC's key then, and on `false` the
+    /// connection closes with nothing more sent, giving an error [`KeyWithheld::pc_of`]
+    /// knows. So a PC the headset neither trusts nor pairs with never learns the key
+    /// that would tell this headset apart on any network.
     pub fn connect(
         stream: TcpStream,
         identity: &Identity,
         options: Arc<dyn SocketOptions>,
+        go_on: impl FnOnce(&[u8; 32]) -> bool,
     ) -> io::Result<Link> {
-        connect_with(stream, identity, options, REKEY_EVERY, &Chance::default())
+        connect_with(
+            stream,
+            identity,
+            options,
+            REKEY_EVERY,
+            &Chance::default(),
+            go_on,
+        )
     }
 
     /// The PC's side: `stream` is a connection it accepted.
@@ -206,15 +231,112 @@ impl std::fmt::Display for OlderPc {
 
 impl std::error::Error for OlderPc {}
 
-/// What a handshake draws at random, unless tests pin it.
+/// The headset closed the connection after the PC's message, before its own last one,
+/// which carries its key: `go_on` of [`NoiseTcp::connect`] said no to the PC's key.
+#[derive(Debug)]
+pub struct KeyWithheld {
+    /// The PC's key, from its message.
+    pub pc: [u8; 32],
+}
+
+impl KeyWithheld {
+    /// The PC's key, when `e` is this.
+    pub fn pc_of(e: &io::Error) -> Option<[u8; 32]> {
+        e.get_ref()
+            .and_then(|e| e.downcast_ref::<Self>())
+            .map(|w| w.pc)
+    }
+}
+
+impl std::fmt::Display for KeyWithheld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("closed before this headset's key went to a PC it does not go on with")
+    }
+}
+
+impl std::error::Error for KeyWithheld {}
+
+/// The PC's side of [`KeyWithheld`]: the headset closed or reset the connection after
+/// the PC's message, before its last one. A headset that neither trusts this PC nor
+/// pairs with it does so (a USB dial meant for another PC, a last address this PC
+/// holds now, a pick in the menu): an ordinary end, not a fault.
+#[derive(Debug)]
+pub struct HungUpBeforeKey;
+
+impl HungUpBeforeKey {
+    /// Whether `e` is this.
+    pub fn is(e: &io::Error) -> bool {
+        e.get_ref()
+            .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Self>)
+    }
+}
+
+impl std::fmt::Display for HungUpBeforeKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the headset closed the connection before the handshake's last message")
+    }
+}
+
+impl std::error::Error for HungUpBeforeKey {}
+
+/// What a handshake draws at random, unless tests pin it. Only the unit tests of this
+/// crate can: outside them it has nothing in it, so no build that ships can pin a
+/// handshake's randomness, not even by mistake.
 #[derive(Default)]
 struct Chance {
     /// The Noise ephemeral key's private half.
+    #[cfg(test)]
     ephemeral: Option<[u8; 32]>,
     /// The headset's ML-KEM key pair's seed.
+    #[cfg(test)]
     kem_seed: Option<[u8; 64]>,
     /// The PC's encapsulation's randomness.
+    #[cfg(test)]
     encaps: Option<[u8; 32]>,
+}
+
+impl Chance {
+    /// `builder`, its ephemeral key pinned if a test pins it.
+    fn ephemeral<'b>(&'b self, builder: snow::Builder<'b>) -> snow::Builder<'b> {
+        #[cfg(test)]
+        if let Some(e) = &self.ephemeral {
+            return builder.fixed_ephemeral_key_for_testing_only(e);
+        }
+        builder
+    }
+
+    /// The headset's ML-KEM key pair: new, unless a test pins its seed.
+    fn key_pair(&self) -> io::Result<KeyPair> {
+        #[cfg(test)]
+        if let Some(seed) = &self.kem_seed {
+            return Ok(KeyPair::from_seed(seed));
+        }
+        KeyPair::generate()
+    }
+
+    /// The PC's encapsulation to `key`, its randomness new unless a test pins it.
+    fn encapsulate(&self, key: &[u8]) -> io::Result<([u8; kem::CIPHERTEXT], kem::Secret)> {
+        #[cfg(test)]
+        if let Some(coin) = &self.encaps {
+            return kem::encapsulate_with(key, coin);
+        }
+        kem::encapsulate(key)
+    }
+}
+
+/// An error when the other side's X25519 key `key` (its ephemeral one, from the start
+/// of its message, or its long-term one), `what`, is of low order: see the module.
+fn refuse_low_order(key: &[u8], what: &str) -> io::Result<()> {
+    let key: &[u8; 32] = key
+        .get(..32)
+        .and_then(|k| k.try_into().ok())
+        .ok_or_else(|| err(format!("{what} is missing")))?;
+    if secure::low_order(key) {
+        return Err(err(format!(
+            "{what} is of low order: a key exchange with it gives no secret"
+        )));
+    }
+    Ok(())
 }
 
 fn err(e: impl std::fmt::Display) -> io::Error {
@@ -257,21 +379,32 @@ fn read_frame(mut s: &TcpStream, buf: &mut [u8]) -> io::Result<usize> {
     let mut len = [0u8; 2];
     s.read_exact(&mut len).map_err(timeouts)?;
     let len = usize::from(u16::from_be_bytes(len));
-    s.read_exact(&mut buf[..len]).map_err(timeouts)?;
+    s.read_exact(first_mut(buf, len)?).map_err(timeouts)?;
     Ok(len)
+}
+
+/// The first `len` bytes of a handshake buffer: an error where it is shorter (it never
+/// is: each holds the largest Noise message).
+fn first(buf: &[u8], len: usize) -> io::Result<&[u8]> {
+    buf.get(..len)
+        .ok_or_else(|| err(format!("a handshake message of {len} bytes")))
+}
+
+/// The same as [`first`], to write into.
+fn first_mut(buf: &mut [u8], len: usize) -> io::Result<&mut [u8]> {
+    buf.get_mut(..len)
+        .ok_or_else(|| err(format!("a handshake message of {len} bytes")))
 }
 
 /// The suite's handshake state, before its first message.
 fn hybrid(identity: &Identity, initiator: bool, chance: &Chance) -> io::Result<HandshakeState> {
     let prologue = prologue(SUITE);
-    let mut builder = snow::Builder::new(NOISE.parse().map_err(err)?)
+    let builder = snow::Builder::new(NOISE.parse().map_err(err)?)
         .local_private_key(&identity.private)
         .map_err(err)?
         .prologue(&prologue)
         .map_err(err)?;
-    if let Some(e) = &chance.ephemeral {
-        builder = builder.fixed_ephemeral_key_for_testing_only(e);
-    }
+    let builder = chance.ephemeral(builder);
     match initiator {
         true => builder.build_initiator(),
         false => builder.build_responder(),
@@ -280,29 +413,31 @@ fn hybrid(identity: &Identity, initiator: bool, chance: &Chance) -> io::Result<H
 }
 
 /// The headset's side, with keys that change every `every` records (tests set a small
-/// number) and what it draws pinned by `chance` (in tests).
+/// number) and what it draws pinned by `chance` (in tests); `go_on` as in
+/// [`NoiseTcp::connect`].
 fn connect_with(
     stream: TcpStream,
     identity: &Identity,
     options: Arc<dyn SocketOptions>,
     every: u64,
     chance: &Chance,
+    go_on: impl FnOnce(&[u8; 32]) -> bool,
 ) -> io::Result<Link> {
     let began = Instant::now();
     let via = prepare(&stream, &*options)?;
     let mut hs = hybrid(identity, true, chance)?;
-    let kem = match &chance.kem_seed {
-        Some(seed) => KeyPair::from_seed(seed),
-        None => KeyPair::generate()?,
-    };
+    let kem = chance.key_pair()?;
     let mut buf = vec![0u8; MAX_NOISE];
     let mut payload = vec![0u8; MAX_NOISE];
     // -> suite, e, payload(ek)
-    buf[0] = SUITE;
+    let (suite, noise) = buf
+        .split_first_mut()
+        .ok_or_else(|| err("no handshake buffer"))?;
+    *suite = SUITE;
     let n = hs
-        .write_message(kem.encapsulation_key(), &mut buf[1..])
+        .write_message(kem.encapsulation_key(), noise)
         .map_err(err)?;
-    send_frame(&stream, &buf[..1 + n])?;
+    send_frame(&stream, first(&buf, 1 + n)?)?;
     // <- e, ee, s, es, payload(ct)
     let len = read_frame(&stream, &mut buf)?;
     if len == LEGACY_SECOND || len == 0 {
@@ -313,18 +448,32 @@ fn connect_with(
             "the PC's handshake message is {len} bytes, not {SECOND}"
         )));
     }
-    let n = hs.read_message(&buf[..len], &mut payload).map_err(err)?;
+    refuse_low_order(first(&buf, len)?, "the PC's ephemeral key")?;
+    let n = hs
+        .read_message(first(&buf, len)?, &mut payload)
+        .map_err(err)?;
     if n != kem::CIPHERTEXT {
         return Err(err(format!(
             "the PC's handshake carried {n} bytes, not a ciphertext"
         )));
     }
-    let secret = kem.decapsulate(&payload[..n])?;
+    // The PC's key is known now, and proved by its message: the headset's own goes in
+    // the next one, only to a PC the caller goes on with.
+    let pc: [u8; 32] = hs
+        .get_remote_static()
+        .and_then(|k| k.try_into().ok())
+        .ok_or_else(|| err("the PC sent no static key"))?;
+    refuse_low_order(&pc, "the PC's long-term key")?;
+    if !go_on(&pc) {
+        let _ = stream.shutdown(Shutdown::Both);
+        return Err(io::Error::other(KeyWithheld { pc }));
+    }
+    let secret = kem.decapsulate(first(&payload, n)?)?;
     hs.set_psk(3, secret.bytes()).map_err(err)?;
     drop(secret);
     // -> s, se, psk, payload()
     let n = hs.write_message(&[], &mut buf).map_err(err)?;
-    send_frame(&stream, &buf[..n])?;
+    send_frame(&stream, first(&buf, n)?)?;
     let link = transport(stream, hs, options, via, every)?;
     log::info!(
         "handshake with the PC (X25519 and ML-KEM-768): {:.1} ms",
@@ -347,12 +496,12 @@ fn accept_with(
     let mut payload = vec![0u8; MAX_NOISE];
     let len = read_frame(&stream, &mut buf)?;
     if len == LEGACY_FIRST {
-        let hs = legacy(&stream, identity, &buf[..len])?;
+        let hs = legacy(&stream, identity, first(&buf, len)?)?;
         let link = transport(stream, hs, options, via, every)?;
         return Ok(Accepted::Legacy(LegacyLink(link)));
     }
-    let first = match buf[..len].split_first() {
-        Some((&SUITE, first)) => first,
+    let message = match first(&buf, len)?.split_first() {
+        Some((&SUITE, message)) => message,
         other => {
             // An empty frame: a newer headset reads it as "update the PC".
             let _ = send_frame(&stream, &[]);
@@ -370,27 +519,34 @@ fn accept_with(
             "the headset's handshake message is {len} bytes, not {FIRST}"
         )));
     }
+    // Before the work a first message costs (ML-KEM, X25519): this one is cheap.
+    refuse_low_order(message, "the headset's ephemeral key")?;
     let mut hs = hybrid(identity, false, chance)?;
     // -> suite, e, payload(ek)
-    let n = hs.read_message(first, &mut payload).map_err(err)?;
+    let n = hs.read_message(message, &mut payload).map_err(err)?;
     if n != kem::ENCAPSULATION_KEY {
         return Err(err(format!(
             "the headset's handshake carried {n} bytes, not an ML-KEM key"
         )));
     }
-    let (ciphertext, secret) = match &chance.encaps {
-        Some(coin) => kem::encapsulate_with(&payload[..n], coin),
-        None => kem::encapsulate(&payload[..n]),
-    }?;
+    let key = first(&payload, n)?;
+    let (ciphertext, secret) = chance.encapsulate(key)?;
     hs.set_psk(3, secret.bytes()).map_err(err)?;
     drop(secret);
     // <- e, ee, s, es, payload(ct)
     let n = hs.write_message(&ciphertext, &mut buf).map_err(err)?;
-    send_frame(&stream, &buf[..n])?;
+    send_frame(&stream, first(&buf, n)?)?;
     // -> s, se, psk, payload()
-    let len = read_frame(&stream, &mut buf)?;
+    let len = read_frame(&stream, &mut buf).map_err(|e| match e.kind() {
+        // What a headset does after the PC's message when it neither trusts this PC
+        // nor pairs with it: told apart, so the PC logs it as the ordinary end it is.
+        kind @ (io::ErrorKind::UnexpectedEof
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionAborted) => io::Error::new(kind, HungUpBeforeKey),
+        _ => e,
+    })?;
     let read = match len {
-        THIRD => hs.read_message(&buf[..len], &mut payload).ok(),
+        THIRD => hs.read_message(first(&buf, len)?, &mut payload).ok(),
         _ => None,
     };
     if read != Some(0) {
@@ -419,9 +575,10 @@ fn legacy(stream: &TcpStream, identity: &Identity, first: &[u8]) -> io::Result<H
     // XX: -> e ; <- e, ee, s, es ; -> s, se
     hs.read_message(first, &mut payload).map_err(err)?;
     let n = hs.write_message(&[], &mut buf).map_err(err)?;
-    send_frame(stream, &buf[..n])?;
+    send_frame(stream, self::first(&buf, n)?)?;
     let len = read_frame(stream, &mut buf)?;
-    hs.read_message(&buf[..len], &mut payload).map_err(err)?;
+    hs.read_message(self::first(&buf, len)?, &mut payload)
+        .map_err(err)?;
     Ok(hs)
 }
 
@@ -437,6 +594,7 @@ fn transport(
         .get_remote_static()
         .and_then(|k| k.try_into().ok())
         .ok_or_else(|| err("peer sent no static key"))?;
+    refuse_low_order(&key, "the other side's long-term key")?;
     let binding = hs.get_handshake_hash().to_vec();
     let keys: Keys = Arc::new(RwLock::new(
         hs.into_stateless_transport_mode().map_err(err)?,
@@ -451,7 +609,7 @@ fn transport(
         sender: Box::new(TcpSender {
             stream: stream.try_clone()?,
             seal: Seal {
-                keys: keys.clone(),
+                keys: Arc::clone(&keys),
                 count: Count::new(every),
             },
             plain: vec![0; MAX_RECORD].into_boxed_slice(),
@@ -570,7 +728,8 @@ struct TcpSender {
 }
 
 impl RecordSender for TcpSender {
-    fn send(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+    /// One stream for every lane, in the order sent: lane and class change nothing.
+    fn send(&mut self, _lane: u8, _class: Class, parts: &[&[u8]]) -> io::Result<()> {
         let len: usize = parts.iter().map(|p| p.len()).sum();
         if len > MAX_RECORD {
             return Err(io::Error::new(
@@ -578,16 +737,24 @@ impl RecordSender for TcpSender {
                 "record too large",
             ));
         }
+        let too_large = || io::Error::new(io::ErrorKind::InvalidInput, "record too large");
         let mut at = 0;
         for p in parts {
-            self.plain[at..at + p.len()].copy_from_slice(p);
+            self.plain
+                .get_mut(at..at + p.len())
+                .ok_or_else(too_large)?
+                .copy_from_slice(p);
             at += p.len();
         }
-        let n = self.seal.seal(&self.plain[..len], &mut self.record[2..])?;
-        self.record[..2].copy_from_slice(&(n as u16).to_be_bytes());
+        let plain = self.plain.get(..len).ok_or_else(too_large)?;
+        let [l0, l1, sealed @ ..] = &mut *self.record else {
+            return Err(too_large());
+        };
+        let n = self.seal.seal(plain, sealed)?;
+        [*l0, *l1] = u16::try_from(n).map_err(|_| too_large())?.to_be_bytes();
         // One write: length and ciphertext leave together.
         (&self.stream)
-            .write_all(&self.record[..2 + n])
+            .write_all(self.record.get(..2 + n).ok_or_else(too_large)?)
             .map_err(timeouts)
     }
 
@@ -621,7 +788,11 @@ impl TcpReceiver {
     /// Reads until `self.record[..want]` is there.
     fn fill(&mut self, want: usize) -> io::Result<()> {
         while self.got < want {
-            match (&self.stream).read(&mut self.record[self.got..want]) {
+            let into = self
+                .record
+                .get_mut(self.got..want)
+                .ok_or_else(|| err("a record longer than its buffer"))?;
+            match (&self.stream).read(into) {
                 Ok(0) if self.got == 0 => {
                     // A clean end between records is a normal close.
                     return Err(io::Error::new(
@@ -642,11 +813,20 @@ impl TcpReceiver {
 impl RecordReceiver for TcpReceiver {
     fn recv(&mut self) -> io::Result<&[u8]> {
         self.fill(2)?;
-        let len = 2 + usize::from(u16::from_be_bytes([self.record[0], self.record[1]]));
+        let [l0, l1, ..] = *self.record else {
+            return Err(err("no buffer for a record"));
+        };
+        let len = 2 + usize::from(u16::from_be_bytes([l0, l1]));
         self.fill(len)?;
         self.got = 0;
-        let n = self.open.open(&self.record[2..len], &mut self.plain)?;
-        Ok(&self.plain[..n])
+        let sealed = self
+            .record
+            .get(2..len)
+            .ok_or_else(|| err("a record longer than its buffer"))?;
+        let n = self.open.open(sealed, &mut self.plain)?;
+        self.plain
+            .get(..n)
+            .ok_or_else(|| err("a record longer than its buffer"))
     }
 
     fn set_idle_limit(&mut self, idle: Option<Duration>) {
@@ -657,18 +837,15 @@ impl RecordReceiver for TcpReceiver {
 }
 
 #[cfg(test)]
-mod suite_tests;
+pub(crate) mod suite_tests;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::net::TcpListener;
 
-    fn identity(tag: &str) -> Identity {
-        let dir = std::env::temp_dir().join(format!("prostir-tcp-{}-{tag}", std::process::id()));
-        let id = Identity::load_or_create(&dir.join("key")).unwrap();
-        std::fs::remove_dir_all(dir).unwrap();
-        id
+    fn identity(_tag: &str) -> Identity {
+        Identity::generate().unwrap()
     }
 
     /// A headset's link and a PC's, connected over loopback.
@@ -678,7 +855,13 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
         let h = std::thread::spawn(move || {
-            NoiseTcp::connect(TcpStream::connect(addr).unwrap(), &headset, Arc::new(Plain)).unwrap()
+            NoiseTcp::connect(
+                TcpStream::connect(addr).unwrap(),
+                &headset,
+                Arc::new(Plain),
+                |_| true,
+            )
+            .unwrap()
         });
         let (s, _) = l.accept().unwrap();
         let pc_link = hybrid_link(NoiseTcp::accept(s, &pc, Arc::new(Plain)).unwrap());
@@ -695,7 +878,7 @@ mod tests {
 
     /// The headset's side, its keys changing every `every` records.
     fn connect_every(s: TcpStream, id: &Identity, every: u64) -> io::Result<Link> {
-        connect_with(s, id, Arc::new(Plain), every, &Chance::default())
+        connect_with(s, id, Arc::new(Plain), every, &Chance::default(), |_| true)
     }
 
     /// The PC's side, as [`connect_every`].
@@ -769,6 +952,30 @@ mod tests {
         (seal, open)
     }
 
+    /// Opens `records` at the receiving end, the first of them numbered `first` and
+    /// under `key`, with the key changing as in a connection: what each holds, or the
+    /// error of the first that does not open. For the frozen samples a reader must
+    /// refuse (`tests::invalid`), which pin a record's bytes.
+    pub(crate) fn open_records(
+        key: &[u8; 32],
+        first: u64,
+        records: &[Vec<u8>],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let (_, mut open) = direction(true, first, REKEY_EVERY, REKEY_EVERY);
+        open.keys
+            .write()
+            .unwrap()
+            .rekey_manually(Some(key), Some(key));
+        let mut plain = vec![0u8; usize::from(u16::MAX)];
+        records
+            .iter()
+            .map(|record| {
+                let len = open.open(record, &mut plain)?;
+                Ok(plain[..len].to_vec())
+            })
+            .collect()
+    }
+
     /// Seals record `n` (its number as its content) and opens it at the other end.
     fn pass(seal: &mut Seal, open: &mut Open, n: u64) -> io::Result<()> {
         assert_eq!((seal.count.next, open.count.next), (n, n));
@@ -838,6 +1045,10 @@ mod tests {
         data.extend_from_slice(&tag);
     }
 
+    /// `REKEY` of 32 bytes of 7 (`the_key_change_is_noises_rekey`).
+    pub(crate) const REKEY_OF_7: &str =
+        "f590782fc76a17d3847d154b6418cbf8a061f73ed7fd25db47b2e9b0cfb4b7c3";
+
     /// Noise's `REKEY(k)` (specification, section 4.2): the first 32 bytes of 32 zero
     /// bytes encrypted under `k` with nonce 2^64-1.
     fn next_key(key: &[u8; 32]) -> [u8; 32] {
@@ -855,8 +1066,8 @@ mod tests {
         let k0 = [7u8; 32];
         let k1 = next_key(&k0);
         assert_eq!(
-            crate::secure::to_hex(&k1),
-            "f590782fc76a17d3847d154b6418cbf8a061f73ed7fd25db47b2e9b0cfb4b7c3",
+            secure::to_hex(&k1),
+            REKEY_OF_7,
             "REKEY of 32 bytes of 7 (as OpenSSL computes it too)"
         );
         let e = REKEY_EVERY;
@@ -880,6 +1091,36 @@ mod tests {
         }
     }
 
+    /// A headset that does not go on with the PC's key closes the connection after the
+    /// PC's message: the PC never gets the third message, which carries the headset's
+    /// key, and says so; the headset was asked about the PC's key and learns it.
+    #[test]
+    fn a_headset_that_does_not_go_on_sends_no_key() {
+        let (headset, pc) = (identity("withheld-h"), identity("withheld-p"));
+        let pc_key = pc.public;
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let h = std::thread::spawn(move || {
+            let s = TcpStream::connect(addr).unwrap();
+            let mut asked = None;
+            let e = NoiseTcp::connect(s, &headset, Arc::new(Plain), |k| {
+                asked = Some(*k);
+                false
+            })
+            .err()
+            .expect("no link with a PC it does not go on with");
+            (asked, KeyWithheld::pc_of(&e))
+        });
+        let (s, _) = l.accept().unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let Err(e) = NoiseTcp::accept(s, &pc, Arc::new(Plain)) else {
+            panic!("the headset's last message came");
+        };
+        assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof, "{e}");
+        assert!(HungUpBeforeKey::is(&e), "{e}");
+        assert_eq!(h.join().unwrap(), (Some(pc_key), Some(pc_key)));
+    }
+
     /// A link whose keys change every 3 records carries records both ways across many
     /// changes, records of any size and empty ones alike.
     #[test]
@@ -897,12 +1138,12 @@ mod tests {
         let big: Vec<u8> = (0..MAX_RECORD).map(|i| (i % 251) as u8).collect();
         for n in 0..20usize {
             let record = &big[..(n * 997) % 3000];
-            h.sender.send(&[record]).unwrap();
+            h.sender.send(0, Class::Reliable, &[record]).unwrap();
             assert_eq!(p.receiver.recv().unwrap(), record);
             // The PC sends twice as many: the two directions cross their limits at
             // different times.
             for _ in 0..2 {
-                p.sender.send(&[&big[n..]]).unwrap();
+                p.sender.send(0, Class::Reliable, &[&big[n..]]).unwrap();
                 assert_eq!(h.receiver.recv().unwrap(), &big[n..]);
             }
         }
@@ -949,7 +1190,7 @@ mod tests {
             let mut link = connect_every(s, &headset, EVERY).unwrap();
             for n in 0..TAMPERED + 3 {
                 link.sender
-                    .send(&[format!("record {n}").as_bytes()])
+                    .send(0, Class::Reliable, &[format!("record {n}").as_bytes()])
                     .unwrap();
             }
             link
@@ -974,11 +1215,13 @@ mod tests {
         assert_eq!(h.peer.binding, p.peer.binding, "the same connection");
         assert_eq!((h.peer.via, p.peer.via), (Via::Usb, Via::Usb));
         let big: Vec<u8> = (0..MAX_RECORD).map(|i| (i % 251) as u8).collect();
-        h.sender.send(&[&big[..10], &big[10..]]).unwrap();
-        h.sender.send(&[]).unwrap();
+        h.sender
+            .send(0, Class::Reliable, &[&big[..10], &big[10..]])
+            .unwrap();
+        h.sender.send(0, Class::Reliable, &[]).unwrap();
         assert_eq!(p.receiver.recv().unwrap(), big);
         assert_eq!(p.receiver.recv().unwrap(), b"");
-        p.sender.send(&[b"pong"]).unwrap();
+        p.sender.send(0, Class::Reliable, &[b"pong"]).unwrap();
         assert_eq!(h.receiver.recv().unwrap(), b"pong");
         // Done sending: the other side reads the end, and can still answer.
         p.sender.finish().unwrap();
@@ -986,10 +1229,13 @@ mod tests {
             h.receiver.recv().unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof
         );
-        h.sender.send(&[b"bye"]).unwrap();
+        h.sender.send(0, Class::Reliable, &[b"bye"]).unwrap();
         assert_eq!(p.receiver.recv().unwrap(), b"bye");
         // One byte more than a record holds is refused, not cut.
-        let err = h.sender.send(&[&big, b"x"]).unwrap_err();
+        let err = h
+            .sender
+            .send(0, Class::Reliable, &[&big, b"x"])
+            .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         // Silence, then a clean close.
         p.receiver.set_idle_limit(Some(Duration::from_millis(20)));
@@ -1043,9 +1289,12 @@ mod tests {
                 TcpStream::connect(relay_addr).unwrap(),
                 &headset,
                 Arc::new(Plain),
+                |_| true,
             )
             .unwrap();
-            link.sender.send(&[b"held half way"]).unwrap();
+            link.sender
+                .send(0, Class::Reliable, &[b"held half way"])
+                .unwrap();
             link
         });
         let (s, _) = l.accept().unwrap();

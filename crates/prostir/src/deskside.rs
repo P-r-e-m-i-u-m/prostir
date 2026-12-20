@@ -20,7 +20,7 @@ use crate::{Brain, api, keep_screens, requests, turn_away};
 impl Brain {
     /// What the desktop's worker `generation` said.
     pub(crate) fn desk(&mut self, generation: u64, done: Done) {
-        if matches!(done, Done::Gone) {
+        if matches!(done, Done::Gone { .. }) {
             // A worker let go is watched no more.
             self.retiring.retain(|r| r.generation != generation);
         }
@@ -31,6 +31,24 @@ impl Brain {
         if displays.desk().generation() != generation {
             return;
         }
+        if matches!(done, Done::Gone { panicked: true }) {
+            // Its outputs and encoders went with it, and nothing put the desktop back:
+            // as when the desktop does not respond for too long, the program ends, to
+            // be started again (see `worker::run::EndDesk`). The headsets hear why
+            // first: their goodbye (`PcGoodbye::Failed`) says nothing of its own.
+            error!("the desktop's worker stopped: quitting, to be started again");
+            displays.router.send_all(&HostMsg::Problem {
+                error: ErrorCode::DESKTOP,
+                detail: clip(
+                    crate::i18n::t("pc-deskside-the-desktop-worker-stopped"),
+                    MAX_DETAIL,
+                ),
+                display: None,
+            });
+            self.desk_gave_up = true;
+            self.quit = true;
+            return;
+        }
         let store = &mut self.store;
         let news = displays.desk_done(done, &mut || store.new_id());
         // A display of the PC seen for the first time is kept.
@@ -38,6 +56,11 @@ impl Brain {
         match news {
             DeskNews::None => {}
             DeskNews::Connected => {
+                // Whether the desktop tells the pointer is known now. Defensive: a
+                // `Displays` is made only while no session is open, so no headset is
+                // counted here today, and nothing changes; it keeps the decision whole
+                // should a desktop ever connect with sessions open.
+                displays.cursor_follow(self.sessions.values().map(Session::caps));
                 self.desk_unusable = None;
                 // The sessions that waited for the desktop open now.
                 for accepted in std::mem::take(&mut self.waiting_desk) {

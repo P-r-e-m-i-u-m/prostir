@@ -17,6 +17,8 @@ pub(super) struct Control {
     /// The name of the headset the tray asks about: may it use the mouse and
     /// keyboard (see `allow_input`).
     pub(crate) input_ask: Option<([u8; 32], String)>,
+    /// The pairing code the tray shows.
+    pub(crate) shown_code: Option<String>,
 }
 
 impl Control {
@@ -86,6 +88,16 @@ impl Control {
     }
 }
 
+impl Control {
+    /// Shows the pairing code the PC shows now in the tray, or none.
+    pub(crate) fn show_code(&mut self, code: Option<String>) {
+        if self.shown_code != code {
+            tray::set_pairing(self.tray.as_ref(), code.clone());
+            self.shown_code = code;
+        }
+    }
+}
+
 impl Brain {
     /// An item of the tray.
     pub(super) fn tray(&mut self, command: TrayCommand) {
@@ -120,15 +132,8 @@ impl Brain {
                 }
             }
             TrayCommand::ForgetHeadsets => {
-                let mut trusted = self.security.trusted.lock().unwrap();
-                info!("forgetting {} paired headset(s)", trusted.len());
-                if let Err(e) = trusted.clear() {
-                    warn!("cannot forget headsets: {e}");
-                }
-                drop(trusted);
-                self.keep_seen_of_paired();
                 // None trusted is left: no old secret stays valid.
-                self.security.new_find_secret(&[], |_| true);
+                self.store.forget_all();
                 let keys: Vec<[u8; 32]> = self.sessions.keys().copied().collect();
                 self.end_sessions(
                     keys,
@@ -136,12 +141,21 @@ impl Brain {
                     api::Reason::Forgotten,
                     || Ok(()),
                 );
+                // The person must hear it when it is not on disk yet: until it is, the
+                // headsets would be trusted again after a restart.
+                if !self.store.headsets_saved() {
+                    warn!("forgetting the headsets was not saved yet");
+                    platform::dialogs::notify(
+                        i18n::t("pc-control-headsets-forgotten-not-saved-title"),
+                        i18n::t("pc-control-headsets-forgotten-not-saved"),
+                    );
+                }
             }
             TrayCommand::PairNewHeadset => {
-                self.door.open_pairing(Instant::now(), door::pairing_time());
+                self.open_pairing();
                 info!("pairing a new headset: from the tray");
             }
-            TrayCommand::StopPairing => self.door.stop_pairing(),
+            TrayCommand::StopPairing => self.stop_pairing(),
             TrayCommand::AllowInput(key) => {
                 // Only the headset the menu named, and only while it is asked about.
                 if self.input_asks.waits(&key) {

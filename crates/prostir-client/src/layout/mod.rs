@@ -8,7 +8,8 @@
 //! and "Line up" ([`arrange`]), the room made for one being resized ([`apart`]), cinema
 //! ([`cinema`]), a thing held ([`grab`]), where a monitor may stand ([`limit`]), the PC's
 //! own displays put clear of the monitors as seen ([`clear`]), the PC's desktop
-//! ([`desktop`]), the order of drawing ([`draw`]) and the files ([`saved`]).
+//! ([`desktop`]), the order of drawing ([`draw`]), where the handles stand ([`outline`])
+//! and the files ([`saved`]).
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +22,7 @@ mod draw;
 mod grab;
 mod hit;
 mod limit;
+mod outline;
 mod saved;
 mod stick;
 #[cfg(test)]
@@ -30,17 +32,17 @@ mod tests;
 pub use apart::seen_shared;
 pub use apart::{Apart, Begin, Role, Rule, SEEN_SLACK, seen_depth};
 pub use arrange::{
-    Circle, Physical, ahead, alone_out_of_view, arrange, arrange_sized, carried, clear_along_up,
-    covers_any, cut_any, edge_to, facing_yaw, frame, further, glued_pairs, hidden_pairs, in_view,
-    kept_to, largest_scale, left_of, level_towards, lifted, line_up, line_up_keeping, make_room,
-    meeting_pairs, place_in_view, place_new, place_waiting, preset_radius, preset_radius_sized,
-    refit, seam_gaps, spread, tilt,
+    BendOf, Circle, Physical, ahead, alone_out_of_view, arrange, arrange_sized, carried,
+    clear_along_up, covers_any, cut_any, edge_to, facing_yaw, frame, further, glued_pairs,
+    hidden_pairs, in_view, kept_to, largest_scale, left_of, level_towards, lifted, line_up,
+    line_up_keeping, make_room, meeting_pairs, place_in_view, place_new, place_waiting,
+    preset_radius, preset_radius_sized, refit, seam_gaps, spread, tilt,
 };
 pub use cinema::{cinema, cinema_choice};
 pub use clear::{
     Allowed, CLEAR_WORK, Clear, Cleared, Face, Limits, Turn, clear_group, eyes, seen_depths, turned,
 };
-pub use desktop::{Desktop, DesktopMemo};
+pub use desktop::{DeskMap, Desktop, DesktopMemo};
 pub use draw::{DRAW_HOLD, draw_order};
 pub use grab::Grab;
 pub use hit::{
@@ -50,9 +52,13 @@ pub use hit::{
 #[cfg(test)]
 pub use limit::nearest;
 pub use limit::{Bounds, Keep, limit, within};
+pub use outline::{Corner, Outline, outline, outline_of_set, reaching_points};
 pub use prostir_layout::space::cut;
 pub use saved::{Arrangement, Desk, PixelSize, parse_keyboard, write_keyboard};
-pub(crate) use saved::{parse_place, parse_radius, parse_tilt, placed_well, upright, write_place};
+pub(crate) use saved::{
+    degrees, own_angle, parse_angle, parse_place, parse_radius, parse_tilt, placed_well, upright,
+    write_place,
+};
 pub use stick::{
     MATCH_SIZE, Stick, StickScratch, carried_with, glued_group, seen_as_before, seen_edge_to_edge,
     stick, stick_group, stick_group_on_wall, stick_on_wall,

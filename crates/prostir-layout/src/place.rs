@@ -19,8 +19,8 @@ use crate::m;
 use crate::rows::rows_of;
 use crate::size::Size;
 use crate::space::{
-    Face, Frame, Monitor, PixelSize, Placement, Seen, azimuth, covers, cut, in_view, seen_local,
-    unwrap,
+    Bend, Face, Frame, Monitor, PixelSize, Placement, Seen, azimuth, covers, cut, in_view,
+    seen_local, unwrap,
 };
 use crate::view::Room;
 
@@ -37,16 +37,17 @@ const AROUND: f64 = 340.0 * std::f64::consts::PI / 180.0;
 /// bottom one, nearest the gaze, only when no row has room for it. A new row is the
 /// user's to make, by hand: one looks at the menu or a monitor when adding, not where
 /// the new one should go. `rows`: the rows if known (else worked out from what is
-/// seen). Nothing else moves.
+/// seen). Nothing else moves. It is curved as `limits.curve` says, each of the others
+/// as `bend_of` says, for what goes through what in the room.
 pub fn place_new<K: Copy + Ord>(
     monitors: &[Monitor<K>],
     frame: &Frame,
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    (limits, bend_of): (&Limits, &dyn Fn(K) -> Option<Bend>),
 ) -> Placement {
-    place_within(monitors, frame, gaze, px, rows, limits, MAX_ONE)
+    place_within(monitors, frame, gaze, px, rows, (limits, bend_of), MAX_ONE)
 }
 
 /// [`place_new`] with a monitor too wide for a row's circle standing on the wider one
@@ -58,24 +59,29 @@ pub fn place_within<K: Copy + Ord>(
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    limits: (&Limits, &dyn Fn(K) -> Option<Bend>),
     one: f32,
 ) -> Placement {
-    choose(monitors, frame, gaze, px, rows, limits, (one, SLACK, false))
-        .expect("with the fallback there is always a place")
+    match choose(monitors, frame, gaze, px, rows, limits, (one, SLACK, false)) {
+        Some(place) => place,
+        None => unreachable!("with the fallback there is always a place"),
+    }
 }
 
 /// [`place_within`], but only a place in view (see `space::in_view`), seen over or
 /// behind none of `monitors` by more than `slack` of either's face; `None` where there
 /// is none.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "`place_within`'s inputs and how much covering it takes: separate quantities of the call"
+)]
 pub fn place_in_view_within<K: Copy + Ord>(
     monitors: &[Monitor<K>],
     frame: &Frame,
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    limits: (&Limits, &dyn Fn(K) -> Option<Bend>),
     one: f32,
     slack: f64,
 ) -> Option<Placement> {
@@ -90,7 +96,7 @@ fn choose<K: Copy + Ord>(
     gaze: Vec3,
     px: PixelSize,
     rows: Option<&[Vec<K>]>,
-    limits: &Limits,
+    (limits, bend_of): (&Limits, &dyn Fn(K) -> Option<Bend>),
     (one, slack, in_view_only): (f32, f64, bool),
 ) -> Option<Placement> {
     if monitors.is_empty() {
@@ -151,11 +157,11 @@ fn choose<K: Copy + Ord>(
         }
         let height = p.width * px.aspect();
         let mine = p.corners(height);
-        let face = Face::shown(*p, height, limits.curve);
+        let face = Face::shown(*p, height, limits.curve.map(Bend::Radius));
         // Seen apart by a hair is not enough: nearer the eye than its neighbour, a
         // monitor seen next to it can still go through it in the room (as drawn).
-        if local.iter().any(|(_, o, oh)| {
-            covers(&o.corners(*oh), &mine, slack) || cut(&Face::shown(*o, *oh, limits.curve), &face)
+        if local.iter().any(|(k, o, oh)| {
+            covers(&o.corners(*oh), &mine, slack) || cut(&Face::shown(*o, *oh, bend_of(*k)), &face)
         }) || (in_view_only && !in_view(p))
         {
             return false;
@@ -210,7 +216,7 @@ fn choose<K: Copy + Ord>(
 /// too wide for the row's circle (not on a wall, where a row has room along it).
 /// `size`: how large new monitors are made, its width next to its neighbour's as
 /// [`Size::beside`] says. `None` without monitors, for a monitor `any` leaves out, or
-/// where the row with it would take more than [`AROUND`].
+/// where the row with it would take more than `AROUND`.
 pub fn into_row<K: Copy + Ord>(
     monitors: &[Monitor<K>],
     frame: &Frame,

@@ -2,6 +2,33 @@
 
 ## 0.2.0 (not released yet)
 
+### Languages
+
+- A new language is one file, `lang/<code>.ftl`, and no code: the programs list their
+  built-in languages from the files there are, so it appears in the language lists of the
+  PC app, the settings window and the headset. `TRANSLATING.md` is the guide for
+  translators (start, plurals, tone, glossary, trying a file without building, sending it,
+  credit).
+- `cargo lang` prints where each language stands: how many messages are translated, which
+  are missing, which changed in English since they were translated, and whether the
+  language is ready (it has the menus a person sees first). `cargo test -p prostir-lang`
+  runs the same checks on every language file and says what to change: a line that does
+  not parse, a missing `language-name`, a message English does not have, a changed
+  placeholder, a plural form the language needs (Polish: one, few, many), a character the
+  headset's font cannot draw (a script other than Latin, Cyrillic and Greek is refused with
+  a clear message), a long dash. A file with some messages missing passes: the rest is in
+  English. The headset's menu tests and the PC's text tests run in every built-in language.
+- Translators are named in a `# Translators: ...` comment at the top of the language file;
+  the headset's Help page and the Look page of the settings window show them.
+- Spanish, Italian, French and Polish join English and Ukrainian, in the headset, the
+  settings window and the PC. They are machine translations that no native speaker has
+  read yet: the first line of each file says so, and the apps show no translator names
+  for them. Corrections are welcome (`TRANSLATING.md`). Some English texts are clearer
+  with them: the question about counting this PC says what is sent and when, the message
+  about the monitor limit states the limit, and Wi-Fi has one hyphen everywhere. The
+  switches Follow my head and Stick together in the headset's menu say Off and On like
+  every other switch (in Ukrainian they said No and Yes).
+
 ### Clearer text
 
 - Sharper text is on by default for every monitor, 2560×1440 and larger too (with
@@ -146,7 +173,12 @@
   on the desktop; a step the hand leaves between neighbours in a row, up to a tenth of
   the monitor's height (7 cm on a 1440-pixel one), is lined up. Neighbours always
   share enough of an edge for the mouse to cross, and the desktop no longer spreads out
-  into a staircase. The map in the menu shows exactly the desktop the PC makes.
+  into a staircase. The map in the menu shows the desktop as the PC made it: the PC
+  alone lays it out and tells the headset where each monitor went, so the map is right
+  also where the PC lays it out otherwise (another scale on the desktop, say). Right
+  after you move a monitor the map shows the headset's own plan until the PC's answer
+  comes. A nudge by hand moves nothing on the desktop, which the PC alone decides, so a
+  PC and a headset of different versions still agree.
 - A monitor whose picture cannot start on the PC keeps its place and is tried again at
   the next connection; the headset says why. Before, it was dropped from the saved set.
 - A display larger than the headset can show (a 5120-pixel-wide monitor of the PC
@@ -163,6 +195,12 @@
 - A display keeps its number for good: a removed monitor's number is never given to
   another one, so after a restart or a change of monitors nothing lands in another
   monitor's place.
+- A monitor the PC removes leaves nothing of its own behind in the headset. A monitor
+  removed while a hand holds it is let go like one you let go yourself, with the
+  monitors that came along with it. How far it could be seen into one of the PC's own
+  displays no longer stays in the saved arrangement (`layout.txt`) once it is gone, also
+  in Cinema. A monitor whose picture starts again shows at full brightness and eases to
+  its Focus level, instead of keeping the brightness it had.
 - The sizes to add a monitor come from the PC, with 5120×1440 when the headset decodes
   HEVC.
 - "No limits" in the PC tray allows up to ten monitors and four of the PC's own
@@ -172,6 +210,14 @@
 - A monitor you add shows at once where it will appear, as a frame saying it is being
   added, and its picture takes that place; a monitor you remove leaves the view at
   once, and comes back if the PC cannot remove it.
+- A monitor added from the PC (the tray, the settings window, `prostir ctl monitor add`)
+  while the main headset is on your head no longer shows on the desktop at a place the
+  PC chose and then jumps to the one the headset gives it. The PC waits for the headset
+  to place it, up to 4 s, also before the headset's first arrangement of the connection
+  (it sends that one only once every monitor streams and the arrangement held still).
+  Meanwhile the settings window says the monitor is being placed, and the local API
+  gives it no place on the desktop (`placing`). A headset that never places it costs
+  the new monitor those 4 s; with no headset connected the PC's place counts at once.
 - When something the headset asked for does not happen, the menu says why right under
   the button that asked, in the headset's language (for example "The limit is reached" or
   "No active window on the PC"), with the PC's own detail under it. A request the PC
@@ -193,6 +239,12 @@
   with the one it had. A desktop that does not respond for 15 s is said in the
   headset, in the tray and by `prostir ctl status`; after 2 min Prostir quits with an
   error instead of hanging, so that whatever started it can start it again.
+- When the part of Prostir that works with the desktop (it makes the monitors and their
+  encoders) stops because of a bug, its monitors go with it and nothing can put the
+  desktop back. Prostir now tells every headset ("Prostir's work with the desktop
+  stopped on the PC: the monitors are gone until Prostir starts again") and quits, as
+  it does for a desktop that does not respond for 2 min, so that whatever started it
+  can start it again. Before, it stayed up without monitors and only the log said why.
 - Larger monitors for sharper text: on a Quest 3, Quest 3S, Quest 2 or Quest Pro a new layout makes each
   monitor as large as the headset's own pixels, one pixel of the desktop on one of the
   headset's (a 1920×1080 monitor was shown 30 % smaller than that). The monitors stay
@@ -202,8 +254,9 @@
   it. What you placed or resized yourself stays as it is. On other headsets the size
   is as before.
 - Each monitor's picture is smoothed by the headset only while it is shown smaller than
-  the headset's pixels, and sharpened always; before, it was smoothed always, which
-  blurs a picture shown at full size.
+  the headset's pixels, and never sharpened by the headset (its sharpening drew halos
+  and a light disc where you look); before, it was smoothed always, which blurs a
+  picture shown at full size.
 - The magnet (stick together) no longer folds one monitor over another, hangs one in
   front of or behind another as you see them, or lays two monitors that stand almost in
   one plane over each other. A monitor dropped over the seam between two glued ones is
@@ -238,6 +291,11 @@
   right click. Where it has touch (KDE Plasma), the pointer hides while a finger
   touches, as on a touch screen, and shows again once the mouse moves. Nothing stays
   pressed when the headset leaves or is taken off.
+- A monitor whose encoder breaks, loses its picture from the desktop or does not open is
+  put right as soon as the encoder says so, instead of up to half a second later. A
+  monitor too large for every headset connected shows as failed at once, and a still
+  monitor a headset waits for a fresh picture of starts over exactly 3 s after, not up
+  to half a second later.
 
 ### Picture and video in the headset
 
@@ -258,6 +316,12 @@
   over: the PC then sends the picture upside down on purpose, and turns it over where it
   converts the colours, on the graphics card where it can. Where a graphics card cannot,
   Prostir uses another way to encode.
+- Colours of very large and very small monitors should no longer shift in the headset:
+  the encoders are told to convert the pictures as BT.709 (with NVIDIA's encoder from
+  the desktop's RGB pictures this is not checked yet), and the headset decodes a stream
+  that does not name its colours (VA-API's encoders name none) as BT.709 too. Android
+  would guess BT.2020 from 3840 pixels across or high, or 3840x1634 in area (5120x1440
+  too), and BT.601 up to 720x576.
 - The room behind the monitors works on any headset that can show it: Prostir uses
   whichever way the headset offers, so the "Room" backgrounds are not limited to one
   maker's headsets.
@@ -288,22 +352,24 @@
 - A monitor taken by a hand or a controller moves on a sphere around your eye, facing
   you: turning the hand or the controller turns it around you at the same distance;
   only reaching in or out takes it nearer or further. It stops softly between 0.35 m
-  and 6 m from the eye, and a hand keeps it no wider than 140° as seen and no lower than
-  70° below eye level, never pushing it into another monitor. A monitor the layout put
-  further than 6 m or larger than 140° stays where it is when taken and goes no further
-  out. For now the bounds apply only to what a hand or a controller does: the layouts,
-  "Line up", profiles and the saved arrangement are not checked against them, monitors
-  carried with "All together" move without them, the floor is not read from the headset
-  yet (the 70° rule stands for it), and on the "Wall" layout a monitor moves on the
-  sphere too, staying parallel to the wall.
+  and 6 m from the eye, and a hand keeps it no wider than 90° as seen (120° when it is
+  curved, as far as its arc may span; no taller than 90° either way) and no lower than
+  70° below eye level, never
+  pushing it into another monitor. A monitor the layout put further than 6 m or wider
+  than these angles stays where it is when taken and goes no further out. For now the
+  bounds apply only to what a hand or a controller does: the layouts, "Line up",
+  profiles and the saved arrangement are not checked against them, monitors carried
+  with "All together" move without them, the floor is not read from the headset yet
+  (the 70° rule stands for it), and on the "Wall" layout a monitor moves on the sphere
+  too, staying parallel to the wall.
 - Holding a pinch on something shows a ring under it and one closing in until it is
   taken; taking it shows a short wave, and a small ring marks where the hand holds it.
 - Controllers show as the system's own models of them, where the system gives them
   (on Quest, and on headsets with `XR_MSFT_controller_model`), in place of the small
   dot; the buttons do not move yet, and a model's texture in KTX2 is drawn in one grey.
   Hands show as the system's model of a hand, see-through, where the system gives one
-  (`XR_FB_hand_tracking_mesh`); with the "Room" background only the fingertips, since
-  your own hands are in view. Without these, hands and controllers look as before.
+  (`XR_FB_hand_tracking_mesh`), with every background, the room too. Without these,
+  hands and controllers look as before.
 - The keyboard window settles over your own keyboard by itself where the headset
   tracks one (`XR_FB_keyboard_tracking`, on Quest): the camera view sits on the
   keyboard with a margin of 3 cm so the hands show, and stays there for two seconds
@@ -330,11 +396,38 @@
   monitor is the default. Settings of earlier versions keep their meaning (Locked and
   All together stay), and the rest become One monitor. Nothing ever cuts into another
   monitor, whichever you choose.
+- A curved monitor keeps the width of its picture: the picture lies on the arc, its
+  middle stays where it was, and its edges come in towards you, so bending one does not
+  stretch it or push its neighbours sideways (before, the curve was laid over the flat
+  width and the picture was wider than the monitor's place).
+- Each monitor can have its own curve, up to 120 degrees of arc, bent with the handle
+  on its right (the handles come in a later change). Drag says what bends with it: one
+  monitor, its row, or all of them on one circle. The others make room; where there is
+  none, the bend stops at the deepest one that fits. Less than 4 degrees is flat. Each
+  monitor's own curve is kept in `layout.txt` and in profiles (`bend` lines), and
+  choosing a curve in the menu, or "Reset", puts every monitor back on the menu's
+  curve.
+- Curved monitors meet edge to edge as you see them: the magnet and a glued row go by
+  the edges as drawn, and a row bent with the magnet on stays glued. A curve chosen
+  in the menu where a monitor has no room bends that monitor only as far as fits,
+  starting from the shape it had (its own bend too), its size unchanged, and the menu
+  then says "Custom". Where even that leaves no room for the PC screens, the monitors
+  go back where they were, in the shape they had; only one that there hides a PC
+  screen gets smaller, as far as it takes.
 - "Drag: Locked" on the Monitors page, `prostir ctl lock on|off` (the D-Bus `Lock` and
   the MCP `lock`) keep the monitors where they are: no hand or controller moves one, a
   monitor in a hand is let go, and the headset says so. The menu and the keyboard window
   still move, and a layout, "Line up" and "Reset" still move the monitors. Off by
   default.
+- "Mouse hand" in Settings under Controls: Left, Right or Both (the default). It is kept
+  between runs and has nothing to do with the side of the palm menu. Hands and controllers
+  do not use it yet.
+- The Curve choice on the Monitors page acts also when you press the one already chosen,
+  as the layouts do. When a monitor has a bend of its own, a fourth choice, "Custom",
+  shows as chosen and cannot be pressed; the other three put every monitor back on the
+  curve they name.
+- A new first-run tip, "Mouse by hand": with the palm edge-on, as if holding a mug, the
+  hand controls the mouse; with the palm down it rests and shows no ray.
 
 ### Settings
 
@@ -351,6 +444,10 @@
 - The PC, its window and the headset take their texts from one file per language, and
   a language can be added with a file of your own (see the README); it then shows in the
   language choice.
+- The tray shows Prostir's own icon also when the icon is installed outside `/usr/share`
+  and `~/.local/share` (the Nix package), or not at all: Prostir looks for it in every
+  XDG data directory and sends the picture itself with the tray item, where it used to
+  show a stock monitor icon.
 - The PC's tray, its notices and what it tells the headset follow the language chosen in
   the settings window at once, with no restart, and a language added with a file works
   there too. `prostir ctl`, its help and `prostir --help` speak the language of the
@@ -465,11 +562,33 @@
   `exec-once` right after login) also runs in the background, not the window; the
   autostart entry is changed to `prostir serve`, and on Hyprland a notification says to
   change the line. `install.sh` changes the entry too and points out such lines.
+- Starting the settings window while one is open brings the open one forward and quits,
+  also when the first has only just opened: the open window answers from the moment it
+  has its name on the session bus, so the second start, or Prostir quitting and asking
+  the window to close, no longer waits for an answer that was lost.
 - The log tells where a thread broke: a panic in the PC app or the headset app is written
   to the log as an error, with the thread's name, the place in the code and the first
   frames of its backtrace (for the first few panics; `RUST_BACKTRACE=0` turns it off),
   besides being printed as before. On the headset it was lost (`adb logcat -s prostir`
   now has it); on the PC it was outside the log's format.
+- A thread of the PC app that stops because of a bug no longer leaves its part dead
+  with only that line in the log: it tells whatever depends on it. The thread that
+  accepts connections, the one that makes the headset's sound device and microphone,
+  the one that follows the sound system, the one that follows adb for a Quest plugged in
+  by USB, and the local API's own threads are each started again once, and the log
+  says so; a second stop in a row is one error line. Where starting again would only
+  meet the same fault, the part closes what it served: the timer that ends a
+  connection whose setup takes too long closes every connection it watched and every
+  new one at once, so no setup can hang, and Prostir refuses new connections, trusted
+  headsets too, until it is started again (an error line says so, as it does when the
+  accepting thread has stopped twice). On KDE, a stop of the thread that reads KWin's
+  events closes every stream, so the monitors are made again on a new connection and
+  no picture stays frozen; on Sway and Hyprland, a stopped capture thread has its
+  output and stream made again, and a stopped pointer thread puts the pointer back into
+  the pictures. The "New headset nearby" notice no longer counts as shown after its
+  thread stops, so Prostir can still leave when idle. A stopped encoder bus thread
+  makes that monitor's stream again, as after an encoder error, and a search for
+  encoders that crashed leaves an empty list of encoders instead of a hang.
 - When the system starts the PC app (the headset connecting, a Quest plugged in), each
   line of its log in the journal has its own priority, so `journalctl -p warning` shows
   the warnings and errors and nothing else.
@@ -515,6 +634,10 @@
   A USB setup left behind after Prostir quit no longer stops the headset from finding
   the PC on Wi-Fi, and Prostir takes its USB setup away when it quits. The PC notices a
   headset plugged in at once, with no check every few seconds.
+- When the PC runs another version of Prostir, the headset's page that says which side
+  to update also offers "Change PC" and lists the other PCs found, with "Type IP", so
+  another PC can be picked meanwhile. After "Change PC" the headset does not dial that
+  PC again over the USB cable until you pick one.
 - A PC picked in the menu, or paired with over USB, no longer holds the headset to
   that address: once its session is open, the headset finds the PC again over Wi-Fi
   when the cable is pulled, or at its new address when it gets one.
@@ -550,8 +673,24 @@
 - What the tray asks of the headset (bring the monitors in front, No limits) waits for
   the headset's answer; a headset that does not answer within 30 s is written in the
   log instead of being waited for.
-- A headset can be given more or fewer rights with a line in `settings.txt` (see the
+- A headset can be given more or fewer rights with a line in `headsets.txt` (see the
   README). A mistyped line gives that headset no rights rather than all of them.
+- The PC keeps everything of a paired headset in one file, `~/.config/prostir/headsets.txt`:
+  its key and name, its rights, when it was last seen and the find secret it is still
+  owed. Forgetting a headset is one write of it, so a crash or a full disk leaves the
+  headset paired or forgotten, never trusted without its rights or with rights left
+  over for the next pairing. `prostir ctl forget` says done only once that is on disk,
+  and otherwise that it is not saved yet (as does a notification for the tray's "Forget
+  paired headsets"); Prostir keeps trying until it is. Every other write is made off the
+  control loop.
+  The first start moves `paired_headsets`, `find_secret_owed` and the `access` lines of
+  `settings.txt` of earlier builds into it, and removes the old files.
+- Turning a headset's mouse and keyboard off (`prostir ctl input off`, the settings
+  window) and `prostir ctl forget --all` are said done only once `headsets.txt` is on
+  disk, as forgetting one headset is. Quitting while a forget or such a change is still
+  being written (a slow disk) waits up to 10 s for it, while the desktop puts the
+  monitors back, and shows a notification when it is still not saved. systemd gives
+  `prostir.service` 15 s to stop (it was 8 s).
 - The connection is also protected against quantum computers of the future: its keys
   come from both X25519 and ML-KEM-768 (FIPS 203), so a connection recorded today stays
   unreadable even if one of them is broken later. A headset with Prostir 0.1 is told to
@@ -560,6 +699,113 @@
 - The encryption keys of a connection change every 1048576 records in each direction,
   well within what AES-GCM allows one key, so a session that streams for a whole day
   stays safe. Both sides change them by the count alone, with nothing sent for it.
+- The PC no longer goes through a full pass of its control loop for each position of the
+  headset's pointer (up to once a frame, 72 to 120 a second): it built every part of its
+  state and compared it with the last one for nothing, so a pass that came late made the
+  mouse late. Clicks, the wheel, touches and everything else are handled as before.
+- The mouse, clicks, the wheel and touches from the headset now go straight to the PC's
+  input, no longer through the control loop that handles everything else, so they no
+  longer wait while it is busy (a request, the desktop's news). Whether the headset may
+  use the mouse and keyboard is still decided there and holds from the next movement:
+  a right taken away, the headset taken off or the session ended stops the very next
+  one, and whatever was held is let go.
+- A headset can no longer make the PC's memory grow by sending messages or input faster
+  than the PC handles them: at most 32 of its messages and 64 of its clicks, wheel turns
+  and touches wait at once, and then the PC reads no more from it until it caught up,
+  so the network holds the headset back instead. Where the headset looks and its
+  battery take no room there (only the newest counts), so looking around while the PC
+  is busy never holds up the mouse.
+
+### Security
+
+- Wrong pairing codes are no longer forgotten when Prostir leaves while idle (started by
+  systemd or the sockets' watcher): it stays until the longest pause after the last
+  wrong code is over (15 minutes). Before, someone on the network could type four
+  wrong codes, wait the 10 seconds until Prostir left, and start over with a fresh
+  count, trying a few codes every half minute instead of one every 15 minutes.
+- One device on the network can no longer keep every other headset from connecting or
+  pairing. The PC sets up at most 3 connections at a time from one address (16 in all)
+  and closes the next one at once, with a line in its log once a minute. Headsets on USB
+  come from one address and share those 3. A device with several addresses can still
+  fill all 16 places.
+- What the PC and the headset read from the network before pairing is checked in every
+  place, so a message with a number at the edge of its range (an angle, a sound
+  timestamp) can no longer make either panic. The headset gives up on a PC that has not
+  finished the handshake within 10 s, whatever it sends meanwhile. While it waits for
+  the PC's answer or for the pairing code it accepts only a few extra messages, so a PC
+  it has not paired with cannot fill its memory, and the page of another version shows
+  at most 24 plain characters of the PC's version.
+- The PC takes a pairing attempt only while "Pair a new headset" is open, over a typed
+  address and USB too, and one headset each time it is opened. A headset that asks
+  outside it is told at once that pairing is not open, with no dialog on the PC and no
+  wrong code counted, so someone on the network can no longer hold pairing or pause it
+  for 15 minutes while nobody pairs. Opening it lifts the pause after wrong codes, and
+  the settings window shows which headset pairs, with "Stop this attempt" for one that
+  is not yours. A headset told that another headset is pairing tries again by itself.
+- After a pairing attempt that did not start, the PC no longer drops the headset's
+  next message when it is not the pairing message of that attempt.
+- The headset gives up a pairing that takes more than 10 minutes in all, and one in
+  which the PC sends more than a few messages it does not know, so a PC it pairs with
+  can no longer hold it in pairing by sending something every few minutes.
+- The headset no longer shows its key to a PC it does not trust and was not asked to
+  pair with (one at the end of its USB cable, at a trusted PC's old address, in
+  `host.txt`, picked in the menu or copying a real PC's answer): it closes the connection in the middle of the
+  handshake, before its key goes, and still offers that PC for pairing. Before, every
+  PC it dialed learned the key, which tells the headset apart on any network. Such a
+  PC's version is now said only once you agree to pair with it.
+- Hardening of the handshake, with no change on the wire:
+  - The PC and the headset refuse an X25519 key of low order, ephemeral or long-term,
+    which gives an all-zero shared secret; such a key is never paired, and one in a
+    file of trusted devices is not trusted.
+  - The PC starts at most 10 new connections a second from one address and 50 in all,
+    and closes the next one at once, before the handshake's work, so a first message
+    sent again and again cannot keep its cores busy. A headset that reconnects after
+    a lost Wi-Fi stays far below.
+  - The private key, the pairing key and the key file's text are wiped from memory once
+    used, and the PC writes no core dump on Linux. What the libraries keep is listed
+    in `PROTOCOL.md`.
+  - A key file whose public key does not match its private key is refused; tags are
+    compared in constant time, in discovery too; test-only pinning of the handshake's
+    randomness is no longer built into the apps.
+  - `PROTOCOL.md` has the security argument of the hybrid handshake: assumptions,
+    what each side knows after each message, why both X25519 and ML-KEM-768 have to
+    break, and the limits (key confirmation, classical authentication).
+
+### For contributors
+
+- A claim on an issue (`/take 2w`, see `CONTRIBUTING.md`) lasts until the date of its
+  plan; the fixed rule of 10 and 14 days, which ignored the plan, is gone. On that day
+  the bot asks how it is going, and the issue is free 3 days later; a comment from the
+  holder moves that to 3 days after the comment, and `/take` with a new time moves the
+  plan. An open pull request (a draft too), the label `long claim` and write access keep
+  a claim as before. An issue a maintainer assigned by hand has a plan of 2 weeks from
+  the assignment, and one left by a pull request closed without a merge is asked about
+  at the next daily pass. The reply to `/take` names both dates, and the issue forms say
+  how to take an issue.
+- On a pull request of 300 changed lines or more that links no issue, by someone without
+  write access, the bot leaves one friendly comment asking to link the issue it fixes.
+  Nothing is blocked or labelled, and edits and pushes do not repeat it.
+- The limit of 5 issues for people without write access counts only issues in work: an
+  issue with an open pull request of its holder that says it fixes it and is ready for
+  review (not a draft) stays claimed but no longer counts, so a person whose pull
+  requests wait for review can take more work. Any free issue may be taken, whatever its
+  milestone or column, and the reply for an issue that needs a decision says to ask a
+  maintainer or propose an option there. `CONTRIBUTING.md` and `AGENTS.md` say so.
+- A test of `prostir-proto` fails on any changed byte of what is frozen: the samples of
+  the files the apps write (`crates/*/tests/samples/`), the pairing's test vectors, the
+  example messages of `PROTOCOL.md` and the pinned handshake values. It names the file
+  and both hashes and says that a change needs a new protocol version;
+  `PROSTIR_BLESS=1 cargo test -p prostir-proto --lib tests::frozen` writes the new
+  list. CI runs it whenever a sample or `PROTOCOL.md` changes.
+- Code moved or tidied with no change in what the programs do: the PC's router only
+  delivers, while the control loop decides what each headset decodes, when a stream
+  starts over, what the log reports and the route table, and each encoder, the sound
+  and the mouse pointer go through a sender with its own lock; the long files of the
+  settings window, the testkit and the API types are split by topic; the layout's
+  `place_piece` and `line_up_rows` read as named steps, and a monitor wider than its
+  circle gets the least radius instead of a NaN (only the test generator made one). Two
+  tests that failed on a slow disk (Windows) or raced the PC taking the headset's
+  arrangement now wait for it.
 
 ## 0.1.3 (2026-11-20)
 

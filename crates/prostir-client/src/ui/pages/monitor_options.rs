@@ -246,33 +246,62 @@ pub(super) fn build_monitor_options(
             *action = Some(Action::Preset(st.preset));
         }
     }
-    segmented(
-        items,
-        rx,
-        rw,
-        &mut y,
-        l.t("headset-curve"),
-        vec![
-            (
-                l.t("headset-curve-flat"),
-                Action::Curve(Curve::Flat),
-                st.curve == Curve::Flat,
-                true,
-            ),
-            (
-                l.t("headset-curve-gentle"),
-                Action::Curve(Curve::Gentle),
-                st.curve == Curve::Gentle,
-                s.curve_available,
-            ),
-            (
-                l.t("headset-curve-strong"),
-                Action::Curve(Curve::Strong),
-                st.curve == Curve::Strong,
-                s.curve_available,
-            ),
-        ],
-    );
+    // The choice stands while no monitor has a bend of its own. Once one has (from its
+    // handle), none of the three is what the monitors show: "Custom" is the chosen one,
+    // with nothing to press. Where the runtime has no curved layers the monitors are
+    // flat whatever bends are kept, so the choice stands.
+    let custom = s.curve_own && s.curve_available;
+    let curves = items.len();
+    let mut choices = vec![
+        (
+            l.t("headset-curve-flat"),
+            Action::Curve(Curve::Flat),
+            !custom && st.curve == Curve::Flat,
+            true,
+        ),
+        (
+            l.t("headset-curve-gentle"),
+            Action::Curve(Curve::Gentle),
+            !custom && st.curve == Curve::Gentle,
+            s.curve_available,
+        ),
+        (
+            l.t("headset-curve-strong"),
+            Action::Curve(Curve::Strong),
+            !custom && st.curve == Curve::Strong,
+            s.curve_available,
+        ),
+    ];
+    if custom {
+        choices.push((
+            l.t("headset-curve-custom"),
+            Action::Curve(st.curve),
+            true,
+            true,
+        ));
+    }
+    segmented(items, rx, rw, &mut y, l.t("headset-curve"), choices);
+    // The chosen one of the three pressed again does what choosing it does (as the
+    // layouts do): the monitors' own bends go and they follow it. "Custom", the fourth
+    // button, stays as it is.
+    let buttons = items
+        .get_mut(curves..)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| match item {
+            Item::Button {
+                style,
+                action,
+                key: Some(key),
+                ..
+            } => Some((*style, action, *key)),
+            _ => None,
+        });
+    for (style, action, key) in buttons.take(3) {
+        if style == Style::Selected {
+            *action = Some(key);
+        }
+    }
     // Two switches side by side.
     let half = (rw - 16.0) / 2.0;
     let mut y2 = y;
@@ -283,8 +312,8 @@ pub(super) fn build_monitor_options(
         &mut y,
         l.t("headset-follow-head"),
         vec![
-            (l.t("headset-no"), Action::Follow(false), !st.follow, true),
-            (l.t("headset-yes"), Action::Follow(true), st.follow, true),
+            (l.t("headset-off"), Action::Follow(false), !st.follow, true),
+            (l.t("headset-on"), Action::Follow(true), st.follow, true),
         ],
     );
     segmented(
@@ -294,8 +323,8 @@ pub(super) fn build_monitor_options(
         &mut y2,
         l.t("headset-magnet"),
         vec![
-            (l.t("headset-no"), Action::Magnet(false), !st.magnet, true),
-            (l.t("headset-yes"), Action::Magnet(true), st.magnet, true),
+            (l.t("headset-off"), Action::Magnet(false), !st.magnet, true),
+            (l.t("headset-on"), Action::Magnet(true), st.magnet, true),
         ],
     );
     y = y.max(y2);

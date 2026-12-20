@@ -8,7 +8,7 @@
 //! The numbers of a turn are those a read leaves as they are (a turn is made a unit
 //! one on reading), so that what is written is the sample byte for byte.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use glam::{Quat, Vec3};
 use prostir_proto::state::{DisplayId, Mode};
@@ -18,15 +18,24 @@ use crate::ids::{DisplayKey, PcId};
 use crate::lang::{Lang, Language};
 use crate::layout::{self, Desk, Placement};
 use crate::profiles::{self, Profile, ProfileFrame, Slots};
-use crate::settings::{Background, Curve, DateStyle, Drag, HandMode, Preset, Settings, Sky};
+use crate::settings::{
+    Background, Curve, DateStyle, Drag, HandMode, MouseHand, Preset, Settings, Sky,
+};
 
 const LAYOUT: &str = include_str!("../../tests/samples/0.2.0/layout.txt");
 const PROFILES: &str = include_str!("../../tests/samples/0.2.0/profiles.txt");
+/// The same with a monitor bent by hand (`bend` lines came later in 0.2.0, and a
+/// sample's bytes never change: see `prostir-proto`'s frozen samples).
+const LAYOUT_BENDS: &str = include_str!("../../tests/samples/0.2.0/layout-bends.txt");
+const PROFILES_BENDS: &str = include_str!("../../tests/samples/0.2.0/profiles-bends.txt");
 const KEYBOARD: &str = include_str!("../../tests/samples/0.2.0/keyboard.txt");
+/// `settings.txt` as it was before the key `mouse-hand`: frozen as it is, and still read
+/// (the key it lacks is both hands). The file a full state writes now is the next one.
 const SETTINGS: &str = include_str!("../../tests/samples/0.2.0/settings.txt");
+const SETTINGS_MOUSE_HAND: &str = include_str!("../../tests/samples/0.2.0/settings-mouse-hand.txt");
 
 /// A line of a newer version's, as the plan has it: a word this version does not know.
-const BEND: &str = "bend 0123456789abcdef:3 1.2";
+const ROLL: &str = "roll 0123456789abcdef:3 1.2";
 
 fn pc() -> PcId {
     PcId::parse("0123456789abcdef").unwrap()
@@ -46,6 +55,16 @@ fn place(position: [f32; 3], turn: [f32; 4], width: f32) -> Placement {
 
 /// The desk `layout.txt` was written from.
 fn desk() -> Desk {
+    desk_bent(&BTreeMap::new())
+}
+
+/// The desk `layout-bends.txt` was written from: monitor 1 bent by hand.
+fn bent_desk() -> Desk {
+    desk_bent(&BTreeMap::from([(key(1), 35f32.to_radians())]))
+}
+
+/// The desk of the samples, its monitors bent by hand as `bends` says.
+fn desk_bent(bends: &BTreeMap<DisplayKey, f32>) -> Desk {
     let places = [
         (
             key(1),
@@ -57,7 +76,7 @@ fn desk() -> Desk {
             place([-0.6, 1.6, -1.2], [0.0, -0.28, 0.0, 0.96], 0.77),
         ),
     ];
-    let sizes = HashMap::from([
+    let sizes = BTreeMap::from([
         (key(1), (2560, 1440)),
         (key(2), (1920, 1080)),
         (key(3), (2560, 1440)),
@@ -67,6 +86,7 @@ fn desk() -> Desk {
         places,
         &sizes,
         ((Vec3::new(0.0, 1.6, 0.0), 0.25), 1.3, 0.0),
+        bends,
         false
     ));
     assert!(desk.pick_cinema(Some(key(3))));
@@ -76,6 +96,17 @@ fn desk() -> Desk {
 
 /// The profiles `profiles.txt` was written from.
 fn profiles() -> Slots {
+    profiles_bent(Vec::new())
+}
+
+/// The profiles `profiles-bends.txt` was written from: the first monitor of the
+/// first profile bent by hand.
+fn bent_profiles() -> Slots {
+    profiles_bent(vec![(0, 12.5f32.to_radians())])
+}
+
+/// The profiles of the samples, the first one's monitors bent by hand as `bends` says.
+fn profiles_bent(bends: Vec<(usize, f32)>) -> Slots {
     let monitors = vec![
         Mode::new(2560, 1440),
         Mode {
@@ -104,8 +135,9 @@ fn profiles() -> Slots {
             radius: 1.3,
         }),
         rows: vec![vec![0, 1, 2]],
+        bends,
         extra: Vec::new(),
-        tails: std::collections::BTreeMap::new(),
+        tails: BTreeMap::new(),
     };
     let bare = Profile {
         name: None,
@@ -117,8 +149,9 @@ fn profiles() -> Slots {
         places: Vec::new(),
         frame: None,
         rows: Vec::new(),
+        bends: Vec::new(),
         extra: Vec::new(),
-        tails: std::collections::BTreeMap::new(),
+        tails: BTreeMap::new(),
     };
     vec![work, bare]
 }
@@ -128,7 +161,8 @@ fn keyboard() -> Placement {
     place([0.0, 0.8, -0.4], [-0.6, 0.0, 0.0, 0.8], 0.42)
 }
 
-/// What `settings.txt` was written from: every setting, none of them the usual one.
+/// What `settings-mouse-hand.txt` was written from: every setting, none of them the usual
+/// one. Without the mouse hand it is what `settings.txt` was written from.
 fn settings() -> Settings {
     Settings {
         preset: Preset::Wall,
@@ -153,6 +187,7 @@ fn settings() -> Settings {
         gaze_mouse: true,
         large_menu: true,
         left_handed: true,
+        mouse_hand: MouseHand::Left,
         battery_saver: true,
         notifications: true,
         no_limits: true,
@@ -195,11 +230,13 @@ fn rewrite(file: File, text: &str) -> Result<String, LoadError> {
     Ok(out)
 }
 
-const SAMPLES: [(File, &str); 4] = [
+const SAMPLES: [(File, &str); 6] = [
     (File::Desk, LAYOUT),
+    (File::Desk, LAYOUT_BENDS),
     (File::Profiles, PROFILES),
+    (File::Profiles, PROFILES_BENDS),
     (File::Keyboard, KEYBOARD),
-    (File::Settings, SETTINGS),
+    (File::Settings, SETTINGS_MOUSE_HAND),
 ];
 
 /// Each sample is read whole: into the values written here, with no line passed over
@@ -216,6 +253,7 @@ fn the_samples_of_0_2_0_are_read_whole() {
     assert_eq!(got_saved.center, Some((Vec3::new(0.0, 1.6, 0.0), 0.25)));
     assert_eq!(got_saved.radius, Some(1.3));
     assert_eq!(got_saved.tilt, 0.0);
+    assert!(got_saved.bends.is_empty(), "none bent by hand");
     assert_eq!(got.cinema(), Some(key(3)));
     assert_eq!(got.rows(pc()), [vec![key(3), key(1)], vec![key(2)]]);
     assert_eq!(got.rows(PcId([7; 8])), Vec::<Vec<DisplayKey>>::new());
@@ -234,9 +272,48 @@ fn the_samples_of_0_2_0_are_read_whole() {
     assert!(skipped.is_empty() && skipped.kept.is_empty(), "{skipped:?}");
     assert_eq!(read, Some(keyboard()));
 
-    let (read, kept) = Settings::read(SETTINGS);
+    let (read, kept) = Settings::read(SETTINGS_MOUSE_HAND);
     assert!(kept.is_empty(), "{kept:?}");
     assert_eq!(read, settings());
+
+    // And with monitors bent by hand.
+    let (read, skipped) = Desk::parse(LAYOUT_BENDS).unwrap();
+    assert!(skipped.is_empty() && skipped.kept.is_empty(), "{skipped:?}");
+    let (want, got) = (bent_desk(), read);
+    let (want_saved, got_saved) = (want.arrangement(), got.arrangement());
+    assert_eq!(got_saved.placements, want_saved.placements);
+    assert_eq!(got_saved.bends, want_saved.bends);
+    assert_eq!(got_saved.bends.len(), 1);
+    let (read, skipped) = profiles::parse(PROFILES_BENDS).unwrap();
+    assert!(skipped.is_empty() && skipped.kept.is_empty(), "{skipped:?}");
+    assert_eq!(read, bent_profiles());
+}
+
+/// `settings.txt` of before the mouse hand has no such line, and is read whole all the
+/// same: every setting it has, and both hands for the one it has not. A start and a
+/// write add the line (the file is then the sample with it) and change nothing else.
+#[test]
+fn the_settings_sample_before_the_mouse_hand_reads_as_both() {
+    let (read, kept) = Settings::read(SETTINGS);
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(
+        read,
+        Settings {
+            mouse_hand: MouseHand::Both,
+            ..settings()
+        }
+    );
+    assert!(!SETTINGS.contains("mouse-hand"));
+    let with = SETTINGS.replacen("left-handed on\n", "left-handed on\nmouse-hand both\n", 1);
+    assert_eq!(
+        rewrite(File::Settings, SETTINGS).as_deref(),
+        Ok(with.as_str())
+    );
+    // The sample with the line differs from it by that line alone.
+    assert_eq!(
+        SETTINGS_MOUSE_HAND,
+        SETTINGS.replacen("left-handed on\n", "left-handed on\nmouse-hand left\n", 1)
+    );
 }
 
 /// The samples hold a line of every kind this version writes: what a full state
@@ -253,14 +330,14 @@ fn the_samples_say_every_kind_of_line() {
     // Settings: every key `write_text` writes, each once.
     let mut written = String::new();
     Settings::default().write_text(&mut written);
-    assert_eq!(first_words(SETTINGS), first_words(&written));
+    assert_eq!(first_words(SETTINGS_MOUSE_HAND), first_words(&written));
     // Layout: the file's own words, and a place of a display for each.
-    let words = first_words(LAYOUT);
-    for word in ["center", "radius", "tilt", "cinema", "rows"] {
+    let words = first_words(&format!("{LAYOUT}{LAYOUT_BENDS}"));
+    for word in ["center", "radius", "tilt", "cinema", "rows", "bend"] {
         assert!(words.iter().any(|w| w == word), "{word}");
     }
     // Profiles: each kind of line a profile has.
-    let words = first_words(PROFILES);
+    let words = first_words(&format!("{PROFILES}{PROFILES_BENDS}"));
     for word in [
         "name",
         "monitors",
@@ -269,6 +346,7 @@ fn the_samples_say_every_kind_of_line() {
         "place",
         "shown-place",
         "frame",
+        "bend",
         "rows",
     ] {
         assert!(words.iter().any(|w| w == word), "{word}");
@@ -294,9 +372,15 @@ fn the_samples_are_what_0_2_0_writes() {
     profiles::write_text(&mut text, &profiles());
     assert_eq!(text, PROFILES);
     text.clear();
+    bent_desk().write_text(&mut text);
+    assert_eq!(text, LAYOUT_BENDS);
+    text.clear();
+    profiles::write_text(&mut text, &bent_profiles());
+    assert_eq!(text, PROFILES_BENDS);
+    text.clear();
     layout::write_keyboard(&mut text, &keyboard());
     assert_eq!(text, KEYBOARD);
-    assert_eq!(settings().to_text(), SETTINGS);
+    assert_eq!(settings().to_text(), SETTINGS_MOUSE_HAND);
     // And a start and a write change nothing in them.
     for (file, sample) in SAMPLES {
         assert_eq!(rewrite(file, sample).as_deref(), Ok(sample), "{file:?}");
@@ -315,7 +399,7 @@ fn what_is_written_is_in_the_newest_format() {
     }
 }
 
-/// A line of a newer version's (`bend 0123456789abcdef:3 1.2`) comes out of a start
+/// A line of a newer version's (`roll 0123456789abcdef:3 1.2`) comes out of a start
 /// and a write once and in its place: at the end of `layout.txt` and `keyboard.txt`
 /// and `settings.txt`, wherever it stood; after the others in the profile's own
 /// section.
@@ -325,11 +409,11 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
         assert!(text.contains(line), "{line}");
         text.replacen(line, &format!("{line}{added}\n"), 1)
     };
-    let at_the_end = |sample: &str| format!("{sample}{BEND}\n");
+    let at_the_end = |sample: &str| format!("{sample}{ROLL}\n");
     // Layout: before the first line, in the middle, at the end.
     for read in [
-        LAYOUT.replacen("format 2\n", &format!("format 2\n{BEND}\n"), 1),
-        after(LAYOUT, "tilt 0\n", BEND),
+        LAYOUT.replacen("format 2\n", &format!("format 2\n{ROLL}\n"), 1),
+        after(LAYOUT, "tilt 0\n", ROLL),
         at_the_end(LAYOUT),
     ] {
         assert_eq!(
@@ -340,7 +424,7 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
     }
     // Keyboard.
     for read in [
-        KEYBOARD.replacen("format 2\n", &format!("format 2\n{BEND}\n"), 1),
+        KEYBOARD.replacen("format 2\n", &format!("format 2\n{ROLL}\n"), 1),
         at_the_end(KEYBOARD),
     ] {
         assert_eq!(
@@ -349,17 +433,17 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
         );
     }
     // Settings.
-    let settings = SETTINGS.replacen("mic off\n", &format!("mic off\n{BEND}\n"), 1);
+    let settings = SETTINGS_MOUSE_HAND.replacen("mic off\n", &format!("mic off\n{ROLL}\n"), 1);
     assert_eq!(
         rewrite(File::Settings, &settings).unwrap(),
-        at_the_end(SETTINGS)
+        at_the_end(SETTINGS_MOUSE_HAND)
     );
     // Profiles: in the middle of a section, and at the end of each: after the
     // profile's own lines, and in its own section.
-    let in_work = PROFILES.replacen("rows 0 1 2\n", &format!("rows 0 1 2\n{BEND}\n"), 1);
+    let in_work = PROFILES.replacen("rows 0 1 2\n", &format!("rows 0 1 2\n{ROLL}\n"), 1);
     for read in [
-        PROFILES.replacen("auto 0 2\n", &format!("auto 0 2\n{BEND}\n"), 1),
-        PROFILES.replacen("name Робота\n", &format!("name Робота\n{BEND}\n"), 1),
+        PROFILES.replacen("auto 0 2\n", &format!("auto 0 2\n{ROLL}\n"), 1),
+        PROFILES.replacen("name Робота\n", &format!("name Робота\n{ROLL}\n"), 1),
         in_work.clone(),
     ] {
         assert_eq!(rewrite(File::Profiles, &read).unwrap(), in_work, "{read}");
@@ -369,7 +453,7 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
     // The profile that has the line: read into it, and gone with it.
     let (mut slots, skipped) = profiles::parse(&in_work).unwrap();
     assert!(skipped.is_empty() && skipped.kept.is_empty());
-    assert_eq!(slots[0].extra, [BEND]);
+    assert_eq!(slots[0].extra, [ROLL]);
     assert!(slots[1].extra.is_empty());
     let text = |slots: &Slots| {
         let mut out = String::new();
@@ -378,16 +462,16 @@ fn a_line_of_a_newer_version_stays_once_and_in_its_place() {
     };
     // Renamed: it stays, once.
     slots[0].name = Some("Нова".into());
-    assert_eq!(text(&slots).matches(BEND).count(), 1);
+    assert_eq!(text(&slots).matches(ROLL).count(), 1);
     assert!(text(&slots).contains("name Нова\n"));
     // Moved in the list: it goes along.
     slots.reverse();
     let moved = text(&slots);
-    assert_eq!(moved.matches(BEND).count(), 1);
-    assert!(moved.find(BEND) > moved.find("[1]"));
+    assert_eq!(moved.matches(ROLL).count(), 1);
+    assert!(moved.find(ROLL) > moved.find("[1]"));
     // Deleted: it goes.
     slots.remove(1);
-    assert_eq!(text(&slots).matches(BEND).count(), 0);
+    assert_eq!(text(&slots).matches(ROLL).count(), 0);
 }
 
 /// A line this version knows by its first word, but cannot read, is not kept: it is
@@ -407,6 +491,56 @@ fn a_known_word_with_a_bad_value_is_passed_over() {
     let (slots, skipped) = profiles::parse(&read).unwrap();
     assert_eq!((skipped.count, skipped.first), (1, Some(3)));
     assert_eq!(slots.len(), 1, "that profile is not read, the other is");
+}
+
+/// A monitor bent by hand: more than 120 degrees is 120; less than none, or not a
+/// number, is no line (passed over in `layout.txt`, and in a profile, which is read
+/// without it); one of a display that has no place now, or a monitor a profile does
+/// not have, is kept in `layout.txt` as a place is, and not in a profile; what a newer
+/// version adds after the angle stays on the line.
+#[test]
+fn bend_lines() {
+    use prostir_layout::space::MOST_ARC;
+    const LINE: &str = "bend 0123456789abcdef:1 35\n";
+    let with = |line: &str| LAYOUT_BENDS.replacen(LINE, &format!("{line}\n"), 1);
+    let bends = |text: &str| Desk::parse(text).unwrap().0.arrangement().bends.clone();
+    assert_eq!(
+        bends(&with("bend 0123456789abcdef:1 300"))[&key(1)],
+        MOST_ARC
+    );
+    // A hair off flat is flat, not a cylinder a thousand times its width.
+    for small in ["0.01", "3.99"] {
+        let line = format!("bend 0123456789abcdef:1 {small}");
+        assert_eq!(bends(&with(&line))[&key(1)], 0.0, "{small}");
+    }
+    for bad in [
+        "bend 0123456789abcdef:1 -5",
+        "bend 0123456789abcdef:1 wide",
+        "bend 0123456789abcdef:1 NaN",
+        "bend nobody 30",
+    ] {
+        let (desk, skipped) = Desk::parse(&with(bad)).unwrap();
+        assert!(desk.arrangement().bends.is_empty(), "{bad}");
+        assert_eq!(skipped.count, 1, "{bad}");
+    }
+    assert_eq!(bends(&with("bend 0123456789abcdef:9 20")).len(), 1);
+    let tail = with("bend 0123456789abcdef:1 35 7");
+    assert_eq!(rewrite(File::Desk, &tail).unwrap(), tail);
+
+    const OWN: &str = "bend 0 12.5\n";
+    let profile = |line: &str| {
+        profiles::parse(&PROFILES_BENDS.replacen(OWN, line, 1))
+            .unwrap()
+            .0
+    };
+    for bad in ["bend 0 -3\n", "bend 0 wide\n", "bend 9 30\n", "bend x 30\n"] {
+        let read = profile(bad);
+        assert_eq!(read.len(), 2, "{bad}");
+        assert!(read[0].bends.is_empty(), "{bad}");
+    }
+    assert_eq!(profile("bend 0 500\n")[0].bends, [(0, MOST_ARC)]);
+    let tail = PROFILES_BENDS.replacen(OWN, "bend 0 12.5 vertical 3\n", 1);
+    assert_eq!(rewrite(File::Profiles, &tail).unwrap(), tail);
 }
 
 /// Whether two texts of a file are the same model: the same lines, word for word, the
@@ -436,18 +570,15 @@ fn same_model(a: &str, b: &str) -> bool {
     }
 }
 
-/// A deterministic source of numbers.
-struct Rng(u64);
+use crate::test_rng::Rng;
 
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        self.0 >> 33
-    }
+/// What these tests draw.
+trait Below {
+    /// 0 to `n - 1`.
+    fn below(&mut self, n: usize) -> usize;
+}
 
+impl Below for Rng {
     fn below(&mut self, n: usize) -> usize {
         usize::try_from(self.next()).unwrap_or(0) % n.max(1)
     }

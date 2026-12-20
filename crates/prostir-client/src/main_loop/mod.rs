@@ -20,6 +20,10 @@
     clippy::disallowed_methods,
     reason = "the loop is the shell: it takes the time once a pass, starts the threads and looks for the person's files"
 )]
+#![expect(
+    clippy::disallowed_types,
+    reason = "the loop is the shell: its tables are not walked in an order a seeded test or a recording could replay"
+)]
 
 mod acts;
 mod compose;
@@ -94,7 +98,7 @@ struct Kept {
 }
 
 #[unsafe(no_mangle)]
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "the signature android-activity calls"
 )]

@@ -15,12 +15,12 @@
 #![forbid(unsafe_code)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use glam::{DVec3, Vec3};
 use prostir_layout::m;
 use prostir_layout::space::{
-    CUT_SLACK, Face, Frame, PixelSize, azimuth, cut, cut_depth, seen_over, unwrap,
+    Bend, CUT_SLACK, Face, Frame, PixelSize, azimuth, cut, cut_depth, seen_over, unwrap,
 };
 
 use super::arrange::{along_row, lifted};
@@ -73,6 +73,10 @@ enum Ways {
 pub enum Role {
     /// Makes room.
     Free,
+    /// Makes room, but bent anew in the step: what it reaches into is looked at from
+    /// the start, as of one pushed so many times (1 or more) from the one resized. Of
+    /// two, the one further on gives way.
+    Bent(u32),
     /// Goes there: the one resized, and what goes along with it.
     Goes(Placement),
     /// In the other hand: stays there, whatever comes. `sized`: resized in that hand,
@@ -247,13 +251,14 @@ pub fn seen_shared(a: (&Placement, f32), b: (&Placement, f32), eye: Vec3) -> f64
 struct Part<K> {
     id: K,
     px: PixelSize,
-    /// The radius of the cylinder it is drawn on, times nothing (see
-    /// `space::Face::shown`); none flat.
-    curve: Option<f32>,
-    /// Where it stood when the resize began, as seen there: two may stay as deep in each
-    /// other as they were then.
+    /// How it is curved (see `space::Face::shown`); none flat.
+    curve: Option<Bend>,
+    /// Where it stood when the resize began, as seen there, and how it was curved then:
+    /// two may stay as deep in each other as they were then. Bent since, it may cut no
+    /// deeper for that.
     first: Placement,
     first_look: Look,
+    first_curve: Option<Bend>,
     /// Where it goes back to when nothing reaches it.
     home: Placement,
     /// Where the last step that fitted left it.
@@ -291,6 +296,11 @@ impl<K> Part<K> {
     /// Its face at `p`, as drawn.
     fn face(&self, p: &Placement) -> Face {
         Face::shown(*p, p.height(self.px), self.curve)
+    }
+
+    /// Its face where it stood when the resize began, as drawn then.
+    fn first_face(&self) -> Face {
+        Face::shown(self.first, self.first.height(self.px), self.first_curve)
     }
 
     fn put(&mut self, at: Placement, eye: Vec3) {
@@ -345,11 +355,14 @@ pub struct Apart<K> {
     elsewhere: usize,
 }
 
-/// How deep pairs cut into each other (see [`Apart::deep`]).
+/// How deep pairs cut into each other (see [`Apart::deep`]). Lists searched from the
+/// start, not maps: clearing one keeps its room, so a resize that fills them again every
+/// frame allocates nothing (a map frees its nodes when cleared), and a resize has a few
+/// pairs.
 #[derive(Debug, Default, Clone)]
 struct Deep {
-    first: HashMap<(usize, usize), f32>,
-    now: HashMap<(usize, usize), f32>,
+    first: Vec<((usize, usize), f32)>,
+    now: Vec<((usize, usize), f32)>,
 }
 
 impl<K> Default for Apart<K> {
@@ -435,18 +448,17 @@ impl<K: Key> Apart<K> {
     /// with them. Later, one that stands elsewhere than the last step left it was moved
     /// by something else, and is at home there now; one more joins, one gone leaves; the
     /// others keep their homes. Those `piece` says move as one; those `held` says are in
-    /// the other hand; each curved as `curve` says (the radius of the cylinder it is
-    /// drawn on, see `space::Face::shown`), a new curve as a new size. Whether anything
-    /// changed.
-    #[allow(clippy::too_many_arguments)]
+    /// the other hand; each curved as `curve` says (see `space::Face::shown`): bent
+    /// anew, it is drawn so from then on, and what it cut into at first is as it was
+    /// curved then. Whether anything changed.
     pub fn sync(
         &mut self,
-        placements: &HashMap<K, Placement>,
+        placements: &BTreeMap<K, Placement>,
         standing: impl Iterator<Item = (K, u32, u32)>,
         (frame, wall): (Frame, bool),
         piece: impl Fn(K) -> bool,
         held: impl Fn(K) -> bool,
-        curve: impl Fn(K) -> Option<f32>,
+        curve: impl Fn(K) -> Option<Bend>,
     ) -> bool {
         if !self.on || self.frame != frame || self.wall != wall {
             self.end();
@@ -472,6 +484,7 @@ impl<K: Key> Apart<K> {
                     curve,
                     first: p,
                     first_look: look,
+                    first_curve: curve,
                     home: p,
                     now: p,
                     at: p,
@@ -491,11 +504,12 @@ impl<K: Key> Apart<K> {
                 continue;
             };
             changed |= a.held != held || a.now != p || a.px != px || a.curve != curve;
-            if a.px != px || a.curve != curve || (a.now != p && !held) {
-                (a.px, a.curve) = (px, curve);
-                a.first = p;
+            if a.px != px || (a.now != p && !held) {
+                a.px = px;
+                (a.first, a.first_curve) = (p, curve);
                 a.first_look = a.look_at(&p, eye);
             }
+            a.curve = curve;
             if a.now != p {
                 (a.home, a.now, a.moved) = (p, p, false);
             }
@@ -559,14 +573,14 @@ impl<K: Key> Apart<K> {
     /// reaches: across the edge the two met at, along the row or up or down. Those moved
     /// as one piece go together, but when one of them is resized itself or held. What may
     /// stay as it is, `rule` says. Whether all that fits, each one pushed where `fits`
-    /// (its home, where it goes, its height over its width) lets it stand, with no more
-    /// work than allowed; where not, nothing changed. Where those that make room begin,
-    /// `begin` says.
+    /// (its home, where it goes, its height over its width, whether it is drawn curved)
+    /// lets it stand, with no more work than allowed; where not, nothing changed. Where
+    /// those that make room begin, `begin` says.
     pub fn step(
         &mut self,
         rule: Rule,
         role: impl Fn(K, &Placement) -> Role,
-        fits: impl Fn(&Placement, &Placement, f32) -> bool,
+        fits: impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
         begin: Begin,
     ) -> bool {
         let known = self.contacts.len();
@@ -591,7 +605,7 @@ impl<K: Key> Apart<K> {
         &mut self,
         rule: Rule,
         role: &impl Fn(K, &Placement) -> Role,
-        fits: &impl Fn(&Placement, &Placement, f32) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
         begin: Begin,
     ) -> bool {
         let (eye, mut pieces) = (self.frame.eye, true);
@@ -599,18 +613,22 @@ impl<K: Key> Apart<K> {
         for a in &mut self.parts {
             let role = role(a.id, &a.home);
             let to = match role {
-                Role::Free if begin == Begin::Now => a.now,
-                Role::Free => a.home,
+                Role::Free | Role::Bent(_) if begin == Begin::Now => a.now,
+                Role::Free | Role::Bent(_) => a.home,
                 Role::Goes(to) => to,
                 Role::Held { .. } => a.now,
             };
             a.put(to, eye);
             a.goes = matches!(role, Role::Goes(_));
             a.held = matches!(role, Role::Held { .. });
-            a.depth = if role == Role::Free { STANDS } else { 0 };
-            a.check = a.goes || role == Role::Held { sized: true };
+            a.depth = match role {
+                Role::Free => STANDS,
+                Role::Bent(depth) => depth.clamp(1, STANDS - 1),
+                _ => 0,
+            };
+            a.check = a.goes || matches!(role, Role::Bent(_) | Role::Held { sized: true });
             a.pushed = [0.0; 2];
-            pieces &= !(a.piece && role != Role::Free);
+            pieces &= !(a.piece && !matches!(role, Role::Free | Role::Bent(_)));
             holding |= a.held;
             let az = |p: &Placement| azimuth(self.frame.to_local(p.position).as_dvec3());
             a.turned = unwrap(az(&a.at) - az(&a.home), 0.0);
@@ -628,6 +646,10 @@ impl<K: Key> Apart<K> {
         // would keep pushing each other.
         let mut left = 4 * self.parts.len();
         loop {
+            // Past the work allowed it cannot fit (see below): no use going on.
+            if self.work.get() > self.allowed {
+                return false;
+            }
             // Those that touched in the step before first, in the order they met, each
             // the way it went then.
             let mut again = false;
@@ -686,7 +708,7 @@ impl<K: Key> Apart<K> {
         &mut self,
         pieces: bool,
         rule: Rule,
-        fits: &impl Fn(&Placement, &Placement, f32) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
     ) {
         let n = self.parts.len();
         let free = |a: &Part<K>| !a.goes && !a.held;
@@ -712,7 +734,7 @@ impl<K: Key> Apart<K> {
         of: impl Fn(&[Part<K>], usize) -> bool,
         rule: Rule,
         ways: &[Ways],
-        fits: &impl Fn(&Placement, &Placement, f32) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
     ) -> bool {
         let (eye, n) = (self.frame.eye, self.parts.len());
         let members = (0..n).filter(|&j| of(&self.parts, j)).count();
@@ -737,7 +759,7 @@ impl<K: Key> Apart<K> {
                 }
                 let fine = (0..n).filter(|&j| of(&self.parts, j)).all(|j| {
                     let a = &self.parts[j];
-                    fits(&a.home, &a.at, a.px.aspect())
+                    fits(&a.home, &a.at, a.px.aspect(), a.curve)
                         && (0..n).all(|o| o == j || !self.trouble(j, o, rule, false))
                 });
                 if fine {
@@ -869,14 +891,21 @@ impl<K: Key> Apart<K> {
     fn deep_at(&self, a: usize, b: usize, first: bool) -> f32 {
         let (pa, pb) = (&self.parts[a], &self.parts[b]);
         let mut deep = self.deep.borrow_mut();
-        let (known, p, q) = if first {
-            (&mut deep.first, &pa.first, &pb.first)
+        let known = if first {
+            &mut deep.first
         } else {
-            (&mut deep.now, &pa.now, &pb.now)
+            &mut deep.now
         };
-        *known
-            .entry((a, b))
-            .or_insert_with(|| cut_depth(&pa.face(p), &pb.face(q)))
+        if let Some(&(_, depth)) = known.iter().find(|(pair, _)| *pair == (a, b)) {
+            return depth;
+        }
+        let depth = if first {
+            cut_depth(&pa.first_face(), &pb.first_face())
+        } else {
+            cut_depth(&pa.face(&pa.now), &pb.face(&pb.now))
+        };
+        known.push(((a, b), depth));
+        depth
     }
 
     /// How deep `a` and `b` may be seen into each other: as deep as they were when the
@@ -987,7 +1016,7 @@ impl<K: Key> Apart<K> {
         way: Way,
         pieces: bool,
         rule: Rule,
-        fits: &impl Fn(&Placement, &Placement, f32) -> bool,
+        fits: &impl Fn(&Placement, &Placement, f32, Option<Bend>) -> bool,
     ) -> bool {
         let (axis, sign) = match way {
             Way::Across(side) => (0, side),
@@ -1057,7 +1086,7 @@ impl<K: Key> Apart<K> {
                 a.depth = depth;
             }
             a.check = true;
-            if !fits(&a.home, &a.at, a.px.aspect()) {
+            if !fits(&a.home, &a.at, a.px.aspect(), a.curve) {
                 return false;
             }
         }

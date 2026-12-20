@@ -7,7 +7,8 @@ use std::io;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{Closer, Link, LinkInfo, PeerInfo, RecordReceiver, RecordSender, Via};
+use super::{Class, Closer, Link, LinkInfo, PeerInfo, RecordReceiver, RecordSender, Via};
+use crate::sync::{lock, wait, wait_timeout};
 
 /// A send waits at most this long for room, like a TCP write timeout.
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
@@ -16,12 +17,12 @@ const WRITE_LIMIT: Duration = Duration::from_secs(5);
 pub fn pair(capacity: usize) -> (Link, Link) {
     let ab = Arc::new(Pipe::new(capacity));
     let ba = Arc::new(Pipe::new(capacity));
-    (end(ab.clone(), ba.clone()), end(ba, ab))
+    (end(Arc::clone(&ab), Arc::clone(&ba)), end(ba, ab))
 }
 
 fn end(out: Arc<Pipe>, inbound: Arc<Pipe>) -> Link {
     let closer = {
-        let (out, inbound) = (out.clone(), inbound.clone());
+        let (out, inbound) = (Arc::clone(&out), Arc::clone(&inbound));
         // As a socket shut down both ways: the peer still reads what was sent before.
         Closer::new(move || {
             out.update(|s| s.writer_closed = true);
@@ -72,7 +73,7 @@ impl Pipe {
     }
 
     fn update(&self, change: impl FnOnce(&mut State)) {
-        change(&mut self.state.lock().unwrap());
+        change(&mut lock(&self.state));
         self.changed.notify_all();
     }
 }
@@ -80,7 +81,7 @@ impl Pipe {
 struct Sender(Arc<Pipe>);
 
 impl RecordSender for Sender {
-    fn send(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+    fn send(&mut self, _lane: u8, _class: Class, parts: &[&[u8]]) -> io::Result<()> {
         let record = parts.concat();
         if record.len() > super::MAX_RECORD {
             return Err(io::Error::new(
@@ -89,7 +90,7 @@ impl RecordSender for Sender {
             ));
         }
         let until = Instant::now() + WRITE_LIMIT;
-        let mut s = self.0.state.lock().unwrap();
+        let mut s = lock(&self.0.state);
         loop {
             if s.writer_closed || s.reader_closed {
                 return Err(io::ErrorKind::BrokenPipe.into());
@@ -103,7 +104,7 @@ impl RecordSender for Sender {
             if left.is_zero() {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            s = self.0.changed.wait_timeout(s, left).unwrap().0;
+            s = wait_timeout(&self.0.changed, s, left);
         }
     }
 
@@ -128,7 +129,7 @@ struct Receiver {
 impl RecordReceiver for Receiver {
     fn recv(&mut self) -> io::Result<&[u8]> {
         let until = self.idle.map(|idle| Instant::now() + idle);
-        let mut s = self.pipe.state.lock().unwrap();
+        let mut s = lock(&self.pipe.state);
         loop {
             if s.reader_closed {
                 return Err(io::ErrorKind::UnexpectedEof.into());
@@ -143,13 +144,13 @@ impl RecordReceiver for Receiver {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
             s = match until {
-                None => self.pipe.changed.wait(s).unwrap(),
+                None => wait(&self.pipe.changed, s),
                 Some(until) => {
                     let left = until.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         return Err(io::ErrorKind::TimedOut.into());
                     }
-                    self.pipe.changed.wait_timeout(s, left).unwrap().0
+                    wait_timeout(&self.pipe.changed, s, left)
                 }
             };
         }
@@ -167,11 +168,11 @@ mod tests {
     #[test]
     fn records_arrive_in_order_and_a_full_pipe_waits() {
         let (mut a, mut b) = pair(2);
-        a.sender.send(&[b"one"]).unwrap();
-        a.sender.send(&[b"tw", b"o"]).unwrap();
+        a.sender.send(0, Class::Reliable, &[b"one"]).unwrap();
+        a.sender.send(0, Class::Reliable, &[b"tw", b"o"]).unwrap();
         // Full: the third send waits until the other side reads.
         let sender = std::thread::spawn(move || {
-            a.sender.send(&[b"three"]).unwrap();
+            a.sender.send(0, Class::Reliable, &[b"three"]).unwrap();
             a
         });
         std::thread::sleep(Duration::from_millis(50));
@@ -198,15 +199,18 @@ mod tests {
     #[test]
     fn closing_wakes_blocked_calls() {
         let (mut a, mut b) = pair(1);
-        a.sender.send(&[b"x"]).unwrap();
+        a.sender.send(0, Class::Reliable, &[b"x"]).unwrap();
         let closer = a.closer.clone();
-        let blocked_send = std::thread::spawn(move || a.sender.send(&[b"y"]));
+        let blocked_send = std::thread::spawn(move || a.sender.send(0, Class::Reliable, &[b"y"]));
         let blocked_recv = std::thread::spawn(move || a.receiver.recv().map(<[u8]>::to_vec));
         std::thread::sleep(Duration::from_millis(50));
         closer.close();
         assert!(blocked_send.join().unwrap().is_err());
         assert!(blocked_recv.join().unwrap().is_err());
         assert_eq!(b.receiver.recv().unwrap(), b"x");
-        assert!(b.sender.send(&[b"z"]).is_err(), "nobody reads any more");
+        assert!(
+            b.sender.send(0, Class::Reliable, &[b"z"]).is_err(),
+            "nobody reads any more"
+        );
     }
 }

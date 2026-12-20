@@ -41,6 +41,14 @@ use crate::frames::{Frame, Frames, KeyframeWait, Taken};
 use crate::net::Feedback;
 use crate::video::{self, Fault, Why};
 
+/// `MediaFormat.COLOR_STANDARD_BT709` of Android's Java API: the NDK has the keys
+/// (`color-standard` and the others) but not their values.
+const COLOR_STANDARD_BT709: i32 = 1;
+/// `MediaFormat.COLOR_RANGE_LIMITED`.
+const COLOR_RANGE_LIMITED: i32 = 2;
+/// `MediaFormat.COLOR_TRANSFER_SDR_VIDEO`.
+const COLOR_TRANSFER_SDR_VIDEO: i32 = 3;
+
 /// The stream a decoder decodes: its display and generation (see `StreamStart`).
 #[derive(Debug, Clone, Copy)]
 pub struct Stream {
@@ -262,8 +270,9 @@ impl From<MediaError> for Fail {
 
 /// Decodes the job's frames into its window until the stream ends or `stop` is set.
 /// Whoever sets `stop` then unparks the returned thread (`handle.thread().unpark()`),
-/// so it stops at once rather than after up to [`IDLE`].
-pub fn spawn(job: DecoderJob) -> JoinHandle<Stopped> {
+/// so it stops at once rather than after up to [`IDLE`]. The system may refuse the
+/// thread (out of threads or memory): the caller says the stream cannot be shown.
+pub fn spawn(job: DecoderJob) -> std::io::Result<JoinHandle<Stopped>> {
     let id = job.stream.id.0;
     std::thread::Builder::new()
         .name(format!("decoder-{id}"))
@@ -280,7 +289,6 @@ pub fn spawn(job: DecoderJob) -> JoinHandle<Stopped> {
             }
             Stopped { job, end }
         })
-        .expect("spawn decoder thread")
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -610,6 +618,14 @@ fn start_decoder(
     format.set_i32("vendor.qti-ext-dec-low-latency.enable", 1);
     format.set_i32("vendor.qti-ext-dec-picture-order.enable", 1);
     format.set_i32("priority", 0);
+    // The protocol's colours (SDR, BT.709, limited range), for a stream whose header
+    // does not say: a decoder takes these keys as its defaults and the header's own
+    // values first. Without them Android guesses by the size: BT.2020 from 3840 pixels
+    // across or high, or 3840x1634 in area (5120x1440 too), and BT.601 up to 720x576,
+    // so the colours of such monitors would shift.
+    format.set_i32("color-standard", COLOR_STANDARD_BT709);
+    format.set_i32("color-range", COLOR_RANGE_LIMITED);
+    format.set_i32("color-transfer", COLOR_TRANSFER_SDR_VIDEO);
     // Only for the selftest's A/B (`decoder_rate=max`): as fast as the codec can,
     // as some players ask of Qualcomm decoders, at the price of heat.
     #[cfg(all(feature = "selftest", not(feature = "store")))]
@@ -643,19 +659,19 @@ fn start_decoder(
 /// wakes the decoder thread. Nothing here waits for long or allocates (but for an
 /// error).
 fn callbacks(told: &Arc<Mutex<Told>>, decoder: Thread) -> AsyncNotifyCallback {
-    let (t, d) = (told.clone(), decoder.clone());
+    let (t, d) = (Arc::clone(told), decoder.clone());
     let on_input = move |index: usize| {
         lock(&t).inputs.push_back(index);
         d.unpark();
     };
-    let (t, d) = (told.clone(), decoder.clone());
+    let (t, d) = (Arc::clone(told), decoder.clone());
     let on_output = move |index: usize, info: &BufferInfo| {
         lock(&t)
             .outputs
             .push_back((index, info.presentation_time_us() as u64));
         d.unpark();
     };
-    let t = told.clone();
+    let t = Arc::clone(told);
     let mut passing = (None::<Instant>, 0u32);
     let on_error = move |e: MediaError, action: ActionCode, detail: &CStr| {
         if action.is_transient() {

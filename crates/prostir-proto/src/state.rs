@@ -52,14 +52,9 @@ pub const MAX_PROFILES: usize = 255;
 /// puts into its state (window titles, error details, names), so a long text never
 /// makes a message impossible to send.
 pub fn clip(text: &str, max: usize) -> String {
-    if text.len() <= max {
-        return text.to_owned();
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_owned()
+    text.get(..text.floor_char_boundary(max))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// A `u32`, `u16` or `u8` with a meaning, written as the number it wraps.
@@ -407,6 +402,11 @@ wire_struct! {
         pub displays: Vec<Display>,
         /// The desktop's primary display (where the panel lives), if one of these.
         pub primary: Option<DisplayId>,
+        /// The `seq` of this headset's newest `Arrange` the `desk` of these displays
+        /// answers: the desktop did everything asked of it up to that `Arrange` (laid
+        /// out after it, or left as it was: a guest's, one that changed nothing, one the
+        /// desktop refused). 0: none yet in this session.
+        pub arranged: u32,
     }
 }
 
@@ -427,7 +427,7 @@ impl Displays {
     /// Each display once, each mode with a scale, the primary among them.
     pub fn check(&self) -> Result<(), WireError> {
         for (i, d) in self.displays.iter().enumerate() {
-            if self.displays[..i].iter().any(|o| o.id == d.id) {
+            if self.displays.iter().take(i).any(|o| o.id == d.id) {
                 return Err(WireError::Repeated(d.id.0));
             }
             d.mode.check()?;
@@ -761,13 +761,13 @@ impl HeadsetCaps {
 
     /// Its decoder for `codec`.
     pub fn decoder(&self, codec: Codec) -> Option<&Decoder> {
-        let n = crate::wire::encode(&codec).ok()?[0];
+        let n = *crate::wire::encode(&codec).ok()?.first()?;
         self.decoders.iter().find(|d| d.codec == n)
     }
 
     /// The pixel budget of its decoder for `codec`, if it said one.
     pub fn max_pixels(&self, codec: Codec) -> Option<u32> {
-        let n = crate::wire::encode(&codec).ok()?[0];
+        let n = *crate::wire::encode(&codec).ok()?.first()?;
         self.pixels
             .iter()
             .find(|b| b.codec == n)
@@ -1160,10 +1160,12 @@ impl Spot {
         if self.distance == 0 || self.width == 0 || self.height == 0 {
             return Err(WireError::Invalid("a monitor of no size or at no distance"));
         }
-        if self.yaw.abs() > MAX_YAW
-            || self.pitch.abs() > MAX_PITCH
-            || self.turn.abs() > MAX_TURN
-            || self.lean.abs() > MAX_TURN
+        // `unsigned_abs`: `i32::MIN.abs()` overflows (a panic in a debug build, and
+        // `i32::MIN` again, which passes, in a release one).
+        if self.yaw.unsigned_abs() > MAX_YAW.unsigned_abs()
+            || self.pitch.unsigned_abs() > MAX_PITCH.unsigned_abs()
+            || self.turn.unsigned_abs() > MAX_TURN.unsigned_abs()
+            || self.lean.unsigned_abs() > MAX_TURN.unsigned_abs()
         {
             return Err(WireError::Invalid("an angle of a monitor out of range"));
         }
@@ -1183,7 +1185,7 @@ impl Scene {
         if self.radius == 0 {
             return Err(WireError::Invalid("an arrangement at no distance"));
         }
-        if self.tilt.abs() > MAX_PITCH {
+        if self.tilt.unsigned_abs() > MAX_PITCH.unsigned_abs() {
             return Err(WireError::Invalid("a tilt out of range"));
         }
         if self.near == 0 || self.near >= self.far {
@@ -1194,12 +1196,12 @@ impl Scene {
         }
         for (i, s) in self.spots.iter().enumerate() {
             s.check()?;
-            if self.spots[..i].iter().any(|t| t.id == s.id) {
+            if self.spots.iter().take(i).any(|t| t.id == s.id) {
                 return Err(WireError::Repeated(s.id.0));
             }
         }
         for (i, p) in self.pcs.iter().enumerate() {
-            if p.pc == 0 || self.pcs[..i].iter().any(|q| q.pc == p.pc) {
+            if p.pc == 0 || self.pcs.iter().take(i).any(|q| q.pc == p.pc) {
                 return Err(WireError::Invalid("another PC numbered 0 or twice"));
             }
         }
@@ -1208,8 +1210,10 @@ impl Scene {
             if !self.pcs.iter().any(|p| p.pc == o.pc) {
                 return Err(WireError::Invalid("a monitor of a PC that is not named"));
             }
-            if self.others[..i]
+            if self
+                .others
                 .iter()
+                .take(i)
                 .any(|t| t.pc == o.pc && t.spot.id == o.spot.id)
             {
                 return Err(WireError::Repeated(o.spot.id.0));
@@ -1327,13 +1331,65 @@ impl PcState {
         Ok(crate::HostMsg::Snapshot { parts })
     }
 
-    /// Takes the part `msg`; gives back a message that is not one. A part that names
-    /// a display the state does not list is the PC's bug: an error.
-    pub fn apply(&mut self, msg: crate::HostMsg) -> Result<Option<crate::HostMsg>, WireError> {
+    /// Checks the part `msg` and keeps its own copy of it: `true`. `false`: `msg` is
+    /// not a part, and nothing of it is copied, so a reader that keeps the message
+    /// itself for something else (the headset's network thread, which hands the part
+    /// on) copies only what the state keeps. A part that names a display the state
+    /// does not list is the PC's bug: an error, and nothing changes.
+    pub fn apply(&mut self, msg: &crate::HostMsg) -> Result<bool, WireError> {
+        let part = self.check(msg)?;
+        if part {
+            self.keep(msg.clone());
+        }
+        Ok(part)
+    }
+
+    /// As [`PcState::apply`], the part moved into the state rather than copied: gives
+    /// back a message that is not a part.
+    pub fn take(&mut self, msg: crate::HostMsg) -> Result<Option<crate::HostMsg>, WireError> {
+        if self.check(&msg)? {
+            self.keep(msg);
+            Ok(None)
+        } else {
+            Ok(Some(msg))
+        }
+    }
+
+    /// Whether `msg` is a part, and an error for a part that names a display the state
+    /// does not list, also when no `Displays` came yet.
+    fn check(&self, msg: &crate::HostMsg) -> Result<bool, WireError> {
         use crate::HostMsg as M;
-        let known = |id: Option<DisplayId>, displays: &Option<Displays>| {
-            displays.as_ref().is_none_or(|d| d.knows(id))
+        // The host sends `Displays` first, so a display named before any is one nobody listed.
+        let known = |id: Option<DisplayId>| {
+            id.is_none() || self.displays.as_ref().is_some_and(|d| d.knows(id))
         };
+        match msg {
+            M::Focus { part } if !known(part.display) => {
+                Err(WireError::Invalid("a display that is not listed"))
+            }
+            M::SoundFrom { part } if !known(part.display) => {
+                Err(WireError::Invalid("a display that is not listed"))
+            }
+            M::Displays { .. }
+            | M::PcInfo { .. }
+            | M::HostCaps { .. }
+            | M::Access { .. }
+            | M::Limits { .. }
+            | M::ScaleAuto { .. }
+            | M::Encoding { .. }
+            | M::Sound { .. }
+            | M::UpWanted { .. }
+            | M::Focus { .. }
+            | M::SoundFrom { .. } => Ok(true),
+            _ => Ok(false),
+        }
+    }
+
+    /// Keeps the part `msg`, checked (see [`PcState::check`]); a message that is not
+    /// one is dropped. Every message is named here, so a new one, part or not, cannot
+    /// be left out by mistake.
+    fn keep(&mut self, msg: crate::HostMsg) {
+        use crate::HostMsg as M;
         match msg {
             M::Displays { part } => self.displays = Some(part),
             M::PcInfo { part } => self.info = Some(part),
@@ -1346,16 +1402,31 @@ impl PcState {
             M::UpWanted { part } => {
                 self.up_wanted.insert(part.kind, part);
             }
-            M::Focus { part } if known(part.display, &self.displays) => self.focus = Some(part),
-            M::SoundFrom { part } if known(part.display, &self.displays) => {
-                self.sound_from = Some(part);
-            }
-            M::Focus { .. } | M::SoundFrom { .. } => {
-                return Err(WireError::Invalid("a display that is not listed"));
-            }
-            other => return Ok(Some(other)),
+            M::Focus { part } => self.focus = Some(part),
+            M::SoundFrom { part } => self.sound_from = Some(part),
+            M::Welcome { .. }
+            | M::Snapshot { .. }
+            | M::VolumeAsk { .. }
+            | M::Reply { .. }
+            | M::Command { .. }
+            | M::Problem { .. }
+            | M::StreamStart { .. }
+            | M::Frame { .. }
+            | M::StreamEnd { .. }
+            | M::Error { .. }
+            | M::Audio { .. }
+            | M::Incompatible { .. }
+            | M::Notice { .. }
+            | M::FindSecret { .. }
+            | M::PairingRequired
+            | M::PairMsg { .. }
+            | M::Ping { .. }
+            | M::Pong { .. }
+            | M::Goodbye { .. }
+            | M::CursorShape { .. }
+            | M::CursorAt { .. }
+            | M::PairResult { .. } => {}
         }
-        Ok(None)
     }
 
     /// The state a `Snapshot`'s parts hold. A part this build does not know is skipped;
@@ -1374,7 +1445,7 @@ impl PcState {
                 return Err(WireError::Invalid("a part twice in one snapshot"));
             }
             seen.push((part.tag, kind));
-            state.apply(msg)?;
+            state.take(msg)?;
         }
         Ok(state)
     }
@@ -1498,7 +1569,7 @@ impl HeadsetState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::wire::{decode, encode};
 
@@ -1585,6 +1656,7 @@ mod tests {
         let mut d = Displays {
             displays: vec![display(1), display(100)],
             primary: Some(DisplayId(1)),
+            arranged: 0,
         };
         assert_eq!(d.check(), Ok(()));
         d.primary = Some(DisplayId(7));
@@ -1613,6 +1685,7 @@ mod tests {
                 })
                 .collect(),
             primary: Some(DisplayId(0)),
+            arranged: u32::MAX,
         };
         let bytes = encode(&all).unwrap();
         assert!(bytes.len() < MAX_GROWING, "{} bytes", bytes.len());
@@ -1707,13 +1780,16 @@ mod tests {
         assert!(guest.may(perms::INPUT) && !guest.may(perms::CHANGES));
     }
 
+    /// A part of tag 31 with three bytes (`a_part_is_a_tag_and_a_payload`).
+    pub(crate) const PART: [u8; 6] = [31, 3, 0, 1, 2, 3];
+
     #[test]
     fn a_part_is_a_tag_and_a_payload() {
         let part = Part {
             tag: 31,
             body: vec![1, 2, 3],
         };
-        assert_eq!(encode(&part).unwrap(), [31, 3, 0, 1, 2, 3]);
-        assert_eq!(decode::<Part>(&[31, 3, 0, 1, 2, 3]).unwrap(), part);
+        assert_eq!(encode(&part).unwrap(), PART);
+        assert_eq!(decode::<Part>(&PART).unwrap(), part);
     }
 }

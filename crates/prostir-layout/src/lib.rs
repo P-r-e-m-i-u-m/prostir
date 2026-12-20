@@ -12,8 +12,10 @@
 //!    rows joins one; a hand's tremor moves nothing between rows).
 //! 3. [`desk::plan`]: the desktop from the rows and a [`desk::View`] of how monitors
 //!    stand along the edges they share: the headset passes the room
-//!    ([`view::Room`]), the PC the headset's plan as boxes ([`desk::Boxes`]). Planning
-//!    a plan again gives the same plan, so both sides agree to the pixel.
+//!    ([`view::Room`]) for its preview and what it sends, the PC the headset's plan as
+//!    boxes ([`desk::Boxes`]) and lays the desktop out, the one result that counts.
+//!    Planning a plan again gives the same plan, so the preview is usually the
+//!    desktop; nothing between the two relies on it.
 //!
 //! And the arrangement in the room, on request only (the headset):
 //!
@@ -27,18 +29,23 @@
 //!   pixel for all, or as the headset shows it, "1:1"), and [`circle::largest_scale`]:
 //!   the largest scale at which a preset keeps its circle and every monitor in view.
 //!
-//! Every number it works out is the same on every C library and operating system for
-//! one CPU architecture: [`m`] has the sine, the arctangent and the rest from the pure
-//! Rust `libm`, not the C library of the system (which differs in the last bits), and
-//! the tests of the random desks rely on it. Not the same between x86 and ARM: `glam`'s
-//! SSE2 and NEON backends differ in `Quat::normalize`, `dot`, `length`, `lerp` and
-//! `slerp`, and its `scalar-math` is not used.
+//! Every number it works out is the same on every C library, operating system and CPU
+//! architecture: [`m`] has the sine, the arctangent and the rest from the pure Rust
+//! `libm`, not the C library of the system (which differs in the last bits), and `glam`
+//! is built with `scalar-math`, so x86 and ARM do the same operations in the same order
+//! (see [`m`]). The tests of the random desks and the pinned desks rely on it. Nothing
+//! between the PC and the headset depends on these bits: the PC alone computes the
+//! desktop and sends where each monitor went.
 //!
 //! Every function is generic over the key that names a monitor (`K: Copy + Ord`), so
 //! the numbers each side uses can change without changing the rules.
 
 // Pure maths on vectors: no unsafe code at all.
 #![forbid(unsafe_code)]
+// No `unwrap` or `expect` outside tests (a panic is `unreachable!` or `assert!` with a
+// message), and a clone of an `Arc` or `Rc` is written `Arc::clone(&x)`. Tests are
+// exempt through `clippy.toml`.
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::clone_on_ref_ptr)]
 
 pub mod circle;
 pub mod desk;

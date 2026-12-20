@@ -44,8 +44,8 @@
 //!   while Prostir sleeps, where the system does: systemd's socket on Linux).
 //! - The local API's transport (`local_api` on Linux: D-Bus): `serve`, and a
 //!   `Client` for `prostir ctl`.
-//! - `dialogs`: `ask_code` (the pairing code typed on the PC), `notify` and
-//!   `notify_and_wait` (desktop notifications), `notice` (a notification with
+//! - `dialogs`: `ask_code` (the pairing code typed on the PC), `notify`,
+//!   `notify_and_wait` and `notify_within` (desktop notifications), `notice` (a notification with
 //!   buttons, as a `Notice`: `wait` for news, then `check` what was said; the
 //!   watcher sleeps on its descriptor where it has one).
 //! - System: `config_home`, `single_instance` (a `Lock`, with `runs_already` and
@@ -58,9 +58,10 @@
 //!   login), `wake_watcher` (the sleeping watcher opens the window), `start_detached`
 //!   (a program apart from this terminal).
 //! - `sockets` (`Sockets`, `take`, `open`, `hung_up`, and `waker` with
-//!   `connection_or_wake` for the listening thread): the sockets passed from outside
-//!   or opened here. Windows passes inherited sockets in `PROSTIR_SOCKETS` instead of
-//!   `LISTEN_FDS`.
+//!   `connection_or_wake` for the listening thread and `hang_up_or_wake` for a
+//!   connection waiting for a code typed in the settings window): the sockets passed
+//!   from outside or opened here. Windows passes inherited sockets in
+//!   `PROSTIR_SOCKETS` instead of `LISTEN_FDS`.
 //! - `watcher` (`watch`, `sort`): the sockets' watcher, which sleeps on the sockets
 //!   and starts the full program with them (without `fork` on Windows); when it
 //!   starts it and what it answers meanwhile are `crate::wake`'s rules.
@@ -101,7 +102,12 @@ pub use contract::*;
 #[cfg(unix)]
 mod process;
 #[cfg(unix)]
-pub use process::{launch_context, start_detached, wake_watcher};
+pub use process::{launch_context, no_core_dumps, start_detached, wake_watcher};
+
+/// Windows: crash dumps are Windows Error Reporting's, and its settings are left as
+/// they are for now.
+#[cfg(not(unix))]
+pub fn no_core_dumps() {}
 #[cfg(unix)]
 mod pulse;
 pub mod sound;
@@ -147,7 +153,15 @@ pub mod wifi;
 #[cfg(unix)]
 pub mod signals;
 #[cfg(unix)]
+pub use signals::quit_by;
+#[cfg(unix)]
 pub use signals::quit_on_signals as on_quit_request;
+
+/// No signal ends the program by a time on Windows: nothing to end before.
+#[cfg(not(unix))]
+pub fn quit_by() -> Option<std::time::Instant> {
+    None
+}
 
 // The sockets a headset reaches the PC through, opened here or passed from outside
 // (systemd, the sockets' watcher), the same with the fake desktop as with a real one.

@@ -573,6 +573,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+    use crate::alloc_count::allocations;
 
     /// An `appsrc` as the encoder's, and the memory of each frame that came out of it.
     fn pipeline() -> (gst::Pipeline, gst_app::AppSrc, Arc<Mutex<Vec<usize>>>) {
@@ -769,12 +770,17 @@ mod tests {
     impl Given {
         /// One plane of `stride * rows` bytes, each 7.
         fn new(stride: usize, rows: usize) -> Self {
+            Self::with(&vec![7u8; stride * rows], 0, stride)
+        }
+
+        /// One plane of `bytes`, its picture from `offset` on with rows `stride` apart.
+        fn with(bytes: &[u8], offset: usize, stride: usize) -> Self {
             use std::os::fd::AsRawFd;
-            let size = stride * rows;
-            let file = tempfile_with(&vec![7u8; size]);
+            let size = bytes.len();
+            let file = tempfile_with(bytes);
             let mut chunk = Box::new(ss::spa_chunk {
-                offset: 0,
-                size: size as u32,
+                offset: offset as u32,
+                size: (size - offset) as u32,
                 stride: stride as i32,
                 flags: 0,
             });
@@ -885,6 +891,57 @@ mod tests {
         drop(frame);
         assert!(!woken(&wake));
         assert!(back(&mut slots).is_empty());
+    }
+
+    /// A buffer whose rows are longer than its pixels (a GPU that pads each row, AMD's
+    /// to 256 bytes) and whose picture starts past the start of its memory: the frame
+    /// reads by the chunk's stride and offset, not by ones worked out from the width,
+    /// which would give diagonal stripes.
+    #[test]
+    fn a_padded_buffer_reads_by_its_own_stride_and_offset() {
+        use gst_video::prelude::VideoFrameExt;
+        gst::init().unwrap();
+        let (w, h, stride, offset) = (3usize, 2usize, 32usize, 16usize);
+        let pixel =
+            |row: usize, column: usize, byte: usize| (row * 16 + column * 4 + byte + 1) as u8;
+        // Padding and what comes before the picture are 0xEE, never a pixel's byte.
+        let mut bytes = vec![0xEE; offset + stride * h];
+        for row in 0..h {
+            for column in 0..w {
+                for byte in 0..4 {
+                    bytes[offset + row * stride + column * 4 + byte] = pixel(row, column, byte);
+                }
+            }
+        }
+        let mut given = Given::with(&bytes, offset, stride);
+        let b = given.ptr();
+        let mut slots = Slots::new(wake_file());
+        // SAFETY: the buffer and its parts live through the test.
+        unsafe { slots.add(b) };
+        let info = gst_video::VideoInfo::builder(gst_video::VideoFormat::Bgrx, w as u32, h as u32)
+            .build()
+            .unwrap();
+        assert!(
+            info.stride()[0] < stride as i32,
+            "rows longer than the pixels"
+        );
+        // SAFETY: as above.
+        let frame = unsafe { slots.frame(b, &info, None) }.unwrap();
+        let read =
+            gst_video::VideoFrameRef::from_buffer_ref_readable(frame.as_ref(), &info).unwrap();
+        let (plane, read_stride) = (read.plane_data(0).unwrap(), read.plane_stride()[0] as usize);
+        assert_eq!(read_stride, stride);
+        for row in 0..h {
+            for column in 0..w {
+                for byte in 0..4 {
+                    assert_eq!(
+                        plane[row * read_stride + column * 4 + byte],
+                        pixel(row, column, byte),
+                        "row {row}, column {column}, byte {byte}"
+                    );
+                }
+            }
+        }
     }
 
     /// A buffer with the pointer alone carries no picture: KWin 6.8 marks it
@@ -1023,47 +1080,6 @@ mod tests {
         assert_eq!(taken, 0, "allocations in the feed's frames");
         drop(pictures);
         pipeline.set_state(gst::State::Null).unwrap();
-    }
-
-    thread_local! {
-        /// Allocations made on this thread (other tests run on threads of their own).
-        static ALLOCS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    }
-
-    /// The system's allocator, counting this thread's allocations for
-    /// `a_frame_takes_no_memory` (the only allocator of the program's tests).
-    struct Counting;
-
-    fn count() {
-        let _ = ALLOCS.try_with(|n| n.set(n.get() + 1));
-    }
-
-    // SAFETY: every call is passed on to the system's allocator as it came; counting
-    // touches only a thread-local number, which needs no memory.
-    unsafe impl std::alloc::GlobalAlloc for Counting {
-        unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
-            count();
-            // SAFETY: as the caller promised for `alloc`.
-            unsafe { std::alloc::System.alloc(layout) }
-        }
-
-        unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
-            // SAFETY: as the caller promised for `dealloc`.
-            unsafe { std::alloc::System.dealloc(ptr, layout) }
-        }
-
-        unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
-            count();
-            // SAFETY: as the caller promised for `realloc`.
-            unsafe { std::alloc::System.realloc(ptr, layout, size) }
-        }
-    }
-
-    #[global_allocator]
-    static ALLOCATOR: Counting = Counting;
-
-    fn allocations() -> u64 {
-        ALLOCS.with(std::cell::Cell::get)
     }
 
     /// A file of `bytes` in memory.

@@ -19,7 +19,7 @@
 //! - The row with the main monitor starts at `0,0`. Every other row, outwards from it,
 //!   is cut where another row's monitor stands between two of its monitors as seen (a
 //!   portrait one reaching up from the row below), and each piece is put across where
-//!   it is seen against what is placed (a weighted median of what every pair that
+//!   it is seen against what is placed (a weighted mean of what every pair that
 //!   faces each other as seen says, snapped to lining up when within [`NOISE`]). Its
 //!   monitor seen nearest the rows below rests on them; the others follow their
 //!   neighbours as seen, and rest on what is under them too where they are seen
@@ -66,17 +66,17 @@ pub const STEP: f64 = 0.10;
 /// this fraction of the first one's size across it (5 %: 6 cm between two monitors 1.25
 /// m wide), or they overlap.
 pub const TOUCH_GAP: f64 = 0.05;
-/// The headset keeps its previous plan while no output of the new one is further than
-/// this fraction of its size (across, and up and down) from where it was (see
+/// The PC keeps the layout the desktop has while no output of a new plan is further
+/// than this fraction of its size (across, and up and down) from where it was (see
 /// [`settled`]): noise and a centimetre or so more.
 pub const DEADBAND: f64 = 0.05;
 
 /// Positions further out than this on the wire are nonsense (and would overflow).
 pub const FAR: i32 = 100_000;
 
-/// A monitor in a row of `SetLayout`, and where the centre of its box is in the
-/// headset's plan, in the pixels of the streams (see [`Spot::wire`] and `PROTOCOL.md`,
-/// "Layout"): what the PC keeps of what the headset sent. `None`: not known.
+/// A monitor in a row of `Arrange`, and where the user wants the centre of its box, in
+/// the pixels of the streams (see [`Spot::wire`] and `PROTOCOL.md`, "Layout"): what
+/// the PC keeps of what the headset sent. `None`: not known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry<K> {
     pub id: K,
@@ -272,7 +272,7 @@ pub fn need(a: i32, b: i32) -> i32 {
 }
 
 /// The largest difference taken as noise next to a monitor `len` pixels long, in whole
-/// pixels (whole, so planning a plan again decides the same: see [`snap`]).
+/// pixels (whole, so planning a plan again decides the same: see `snap`).
 pub fn noise(len: i32) -> i32 {
     (NOISE * f64::from(len.max(0))).floor() as i32
 }
@@ -349,8 +349,10 @@ impl Dir {
 /// left out (an output the compositor does not list yet).
 ///
 /// The headset plans from the room ([`crate::view::Room`]) and sends the plan as boxes
-/// ([`as_boxes`]); the PC plans from those boxes and gets the same plan back (planning
-/// a plan again gives the same plan).
+/// ([`as_boxes`]) as what the user wants; the PC plans from those boxes and lays the
+/// desktop out, the one place that does. Planning a plan again gives the same plan, so
+/// the headset's plan, its preview of the desktop, is usually what the PC makes too;
+/// nothing relies on that (`PROTOCOL.md`, "Who computes what").
 pub fn plan<K: Copy + Ord, V: View<K>>(
     desk: &Desk<K>,
     size: impl Fn(K) -> Option<Size>,
@@ -376,10 +378,9 @@ pub fn plan<K: Copy + Ord, V: View<K>>(
         // A plan made already (the headset's, as the PC reads it back): kept as it is.
         placed = kept;
     } else if !rows.is_empty() {
-        let main_row = rows
-            .iter()
-            .position(|r| r.iter().any(|m| Some(m.id) == main_key))
-            .expect("the main monitor is in a row");
+        let Some(main_row) = main_index else {
+            unreachable!("the main monitor is in a row of the {} rows", rows.len());
+        };
         let cut: Vec<Vec<&[Member<K>]>> = (0..rows.len())
             .map(|r| pieces(&rows[r], &bridges(&rows, r, main_row), view, r == main_row))
             .collect();
@@ -550,8 +551,8 @@ pub fn plan<K: Copy + Ord, V: View<K>>(
 mod tests {
     use super::*;
 
-    /// A spot sent as `SetLayout` (centre and middle in whole pixels) comes back as its
-    /// own box, odd sizes too, so the PC plans the headset's plan to the pixel.
+    /// A spot sent in `Arrange` (centre and middle in whole pixels) comes back as its
+    /// own box, odd sizes too, so the PC that plans from it gets the headset's plan.
     #[test]
     fn a_spot_survives_the_wire() {
         for (w, h) in [(2560, 1440), (1366, 768), (1365, 767), (1, 1)] {
@@ -572,6 +573,33 @@ mod tests {
                 )]);
                 assert_eq!(boxes.exact(0, Size { w, h }), Some((x, y)));
             }
+        }
+    }
+
+    /// A piece with nothing placed to rest on, no piece of its row placed and a target
+    /// across goes at the target, its top at 0: the last fallback of `place_piece`. With
+    /// anything placed, the place centred on the highest placed output rests on it and
+    /// the mouse crosses there, so `plan` never comes here; this keeps the fallback
+    /// from going anywhere else all the same.
+    #[test]
+    fn a_piece_with_nothing_to_rest_on_goes_at_its_target() {
+        let piece = [Member {
+            id: 1u8,
+            size: Size { w: 1920, h: 1080 },
+        }];
+        for dir in [Dir::Up, Dir::Down] {
+            let spots = place_piece(&piece, dir, &[], &[], (None, None), &Unseen, Some(500));
+            assert_eq!(
+                spots,
+                vec![Spot {
+                    id: 1,
+                    x: 500,
+                    y: 0,
+                    w: 1920,
+                    h: 1080,
+                }],
+                "{dir:?}"
+            );
         }
     }
 }

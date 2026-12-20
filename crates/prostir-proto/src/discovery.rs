@@ -31,6 +31,9 @@
 //! stream of datagrams costs neither side allocations.
 
 use sha2::{Digest, Sha256};
+use subtle::{Choice, ConstantTimeEq};
+
+use crate::random;
 
 /// The start of a query.
 pub const QUERY_MAGIC: &[u8; 4] = b"PRSQ";
@@ -76,7 +79,7 @@ pub type FindSecret = [u8; 32];
 /// A new find secret.
 pub fn new_secret() -> FindSecret {
     let mut secret = [0; 32];
-    getrandom::fill(&mut secret).expect("system randomness");
+    random::fill(&mut secret);
     secret
 }
 
@@ -84,6 +87,15 @@ pub fn new_secret() -> FindSecret {
 /// headset puts it in to look for that PC.
 pub fn find_tag(secret: &FindSecret, nonce: &[u8; NONCE]) -> [u8; TAG] {
     tag(b"prostir-find", secret, nonce)
+}
+
+/// Whether `ours` is one of `tags`, in a time that does not depend on where it is or
+/// how much of it another tag shares: every tag is compared whole, so a stranger who
+/// picks the nonce learns nothing of the tag a PC looks for from how fast it answers.
+fn among(tags: &[[u8; TAG]], ours: [u8; TAG]) -> bool {
+    tags.iter()
+        .fold(Choice::from(0), |found, tag| found | tag.ct_eq(&ours))
+        .into()
 }
 
 /// The tag a PC puts in its answer to a query with `nonce`: the headset tells which of
@@ -99,17 +111,16 @@ fn tag(label: &[u8], secret: &FindSecret, nonce: &[u8; NONCE]) -> [u8; TAG] {
     h.update(nonce);
     let digest = h.finalize();
     let mut out = [0; TAG];
-    out.copy_from_slice(&digest[..TAG]);
+    for (o, d) in out.iter_mut().zip(digest) {
+        *o = d;
+    }
     out
 }
 
 /// `text` cut to at most `max` bytes, at a character's edge.
 fn cut(text: &str, max: usize) -> &str {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
+    text.get(..text.floor_char_boundary(max))
+        .unwrap_or_default()
 }
 
 /// A headset asking which PCs are there.
@@ -150,22 +161,22 @@ impl Query {
     /// Makes this query anew in the memory it has (a new nonce, the tags of `pcs`,
     /// `name`), as [`Query::new`] would.
     pub fn renew<'a>(&mut self, pcs: impl IntoIterator<Item = &'a FindSecret>, name: &str) {
-        getrandom::fill(&mut self.nonce).expect("system randomness");
+        random::fill(&mut self.nonce);
         self.tags.clear();
         for secret in pcs.into_iter().take(MAX_TAGS) {
             self.tags.push(find_tag(secret, &self.nonce));
         }
         while self.tags.len() < MIN_TAGS {
             let mut dummy = [0; TAG];
-            getrandom::fill(&mut dummy).expect("system randomness");
+            random::fill(&mut dummy);
             self.tags.push(dummy);
         }
         // Fisher-Yates, so where the real tags are tells nothing.
-        let mut random = [0u8; MAX_TAGS * 4];
-        getrandom::fill(&mut random).expect("system randomness");
-        for i in (1..self.tags.len()).rev() {
-            let r = u32::from_le_bytes(random[i * 4..i * 4 + 4].try_into().unwrap());
-            self.tags.swap(i, r as usize % (i + 1));
+        let mut draws = [0u8; MAX_TAGS * 4];
+        random::fill(&mut draws);
+        let (draws, _) = draws.as_chunks::<4>();
+        for (i, r) in draws.iter().enumerate().take(self.tags.len()).skip(1).rev() {
+            self.tags.swap(i, u32::from_le_bytes(*r) as usize % (i + 1));
         }
         self.name.clear();
         self.name.push_str(cut(name, MAX_HEADSET_NAME));
@@ -173,8 +184,7 @@ impl Query {
 
     /// Whether it looks for the PC whose find secret is `secret`.
     pub fn looks_for(&self, secret: &FindSecret) -> bool {
-        let ours = find_tag(secret, &self.nonce);
-        self.tags.contains(&ours)
+        among(&self.tags, find_tag(secret, &self.nonce))
     }
 
     /// The datagram: [`MIN_QUERY`] bytes at least.
@@ -186,7 +196,7 @@ impl Query {
 
     /// The datagram in `out`, which is cleared first.
     pub fn encode_into(&self, out: &mut Vec<u8>) {
-        let tags = &self.tags[..self.tags.len().min(MAX_TAGS)];
+        let tags = self.tags.iter().take(MAX_TAGS);
         let name = cut(&self.name, MAX_HEADSET_NAME);
         out.clear();
         out.extend_from_slice(QUERY_MAGIC);
@@ -238,18 +248,20 @@ impl<'a> QueryRef<'a> {
         if version < 1 {
             return None;
         }
-        let nonce: [u8; NONCE] = rest.get(..NONCE)?.try_into().ok()?;
-        let (&count, rest) = rest[NONCE..].split_first()?;
+        let (nonce, rest) = rest.split_first_chunk::<NONCE>()?;
+        let (&count, rest) = rest.split_first()?;
         let count = usize::from(count);
         if count > MAX_TAGS {
             return None;
         }
-        let (tags, _) = rest.get(..count * TAG)?.as_chunks::<TAG>();
-        let (&len, rest) = rest[count * TAG..].split_first()?;
+        let (tags, rest) = rest.split_at_checked(count * TAG)?;
+        let (tags, _) = tags.as_chunks::<TAG>();
+        let (&len, rest) = rest.split_first()?;
         if usize::from(len) > MAX_HEADSET_NAME {
             return None;
         }
         let name = std::str::from_utf8(rest.get(..len.into())?).ok()?;
+        let nonce = *nonce;
         Some(Self { nonce, tags, name })
     }
 
@@ -260,8 +272,7 @@ impl<'a> QueryRef<'a> {
 
     /// Whether it looks for the PC whose find secret is `secret`.
     pub fn looks_for(&self, secret: &FindSecret) -> bool {
-        let ours = find_tag(secret, &self.nonce);
-        self.tags.contains(&ours)
+        among(self.tags, find_tag(secret, &self.nonce))
     }
 }
 
@@ -301,7 +312,7 @@ impl Answer {
 
     /// Whether it comes from the PC whose find secret is `secret`.
     pub fn from_pc(&self, secret: &FindSecret) -> bool {
-        here_tag(secret, &self.nonce) == self.tag
+        here_tag(secret, &self.nonce).ct_eq(&self.tag).into()
     }
 
     /// The datagram: [`MAX_ANSWER`] bytes at most.
@@ -366,19 +377,20 @@ impl<'a> AnswerRef<'a> {
         if version < 1 {
             return None;
         }
-        let nonce = rest.get(..NONCE)?.try_into().ok()?;
-        let tag = rest.get(NONCE..NONCE + TAG)?.try_into().ok()?;
-        let rest = &rest[NONCE + TAG..];
-        let port = u16::from_le_bytes(rest.get(..2)?.try_into().ok()?);
-        let flags = *rest.get(2)?;
-        let len = usize::from(*rest.get(3)?);
+        let (nonce, rest) = rest.split_first_chunk::<NONCE>()?;
+        let (tag, rest) = rest.split_first_chunk::<TAG>()?;
+        let (port, rest) = rest.split_first_chunk::<2>()?;
+        let port = u16::from_le_bytes(*port);
+        let (&flags, rest) = rest.split_first()?;
+        let (&len, rest) = rest.split_first()?;
+        let len = usize::from(len);
         if len > MAX_PC_NAME {
             return None;
         }
-        let name = std::str::from_utf8(rest.get(4..4 + len)?).ok()?;
+        let name = std::str::from_utf8(rest.get(..len)?).ok()?;
         Some(Self {
-            nonce,
-            tag,
+            nonce: *nonce,
+            tag: *tag,
             port,
             flags,
             name,
@@ -387,7 +399,7 @@ impl<'a> AnswerRef<'a> {
 
     /// Whether it comes from the PC whose find secret is `secret`.
     pub fn from_pc(&self, secret: &FindSecret) -> bool {
-        here_tag(secret, &self.nonce) == self.tag
+        here_tag(secret, &self.nonce).ct_eq(&self.tag).into()
     }
 }
 
@@ -411,6 +423,27 @@ mod tests {
 
     const PC: [u8; 32] = [7; 32];
     const OTHER: [u8; 32] = [9; 32];
+
+    /// A tag is found at any place among the others, and one that differs from each of
+    /// them in a single bit, at the start or at the end, is not.
+    #[test]
+    fn a_tag_is_found_wherever_it_is_and_only_whole() {
+        let ours = [0x5a; TAG];
+        let others: Vec<[u8; TAG]> = (0..MAX_TAGS as u8).map(|n| [n; TAG]).collect();
+        assert!(!among(&[], ours));
+        assert!(!among(&others, ours));
+        for at in 0..others.len() {
+            let mut tags = others.clone();
+            tags[at] = ours;
+            assert!(among(&tags, ours), "at {at}");
+            for byte in [0, TAG - 1] {
+                let mut near = ours;
+                near[byte] ^= 1;
+                tags[at] = near;
+                assert!(!among(&tags, ours), "at {at}, byte {byte}");
+            }
+        }
+    }
 
     #[test]
     fn a_query_reads_back_and_finds_its_pcs() {

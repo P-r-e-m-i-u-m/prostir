@@ -2,12 +2,12 @@
 //! brings them to the wanted state one step at a time (see `mod.rs`).
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use log::{error, info, warn};
+use log::{debug, error, info, warn};
 use prostir_layout::desk;
 use prostir_proto::state::{self, ErrorCode};
 use prostir_proto::{Codec, HostMsg};
@@ -15,11 +15,12 @@ use prostir_proto::{Codec, HostMsg};
 use super::inbox::Inbox;
 use super::watch::Steps;
 use super::{
-    Connected, Done, Encoding, Gone, Job, JobId, JobOk, Primary, Start, Wanted, What, timed,
+    Broke, Connected, Done, EncoderNews, Encoding, Gone, Job, JobId, JobOk, Primary, Start, Wanted,
+    What, timed,
 };
 use crate::encoder::{
-    Backend, Choice, Encoder, EncoderConfig, GpuDevices, Kind, Next, NotOpened, SourceFailed,
-    Wanted as Asked,
+    Backend, Choice, Encoder, EncoderConfig, EncoderEvent, GpuDevices, Kind, Next, NotOpened,
+    SourceFailed, Wanted as Asked,
 };
 use crate::errors::{UserError, code_of};
 use crate::events::{Event, EventSink};
@@ -29,7 +30,7 @@ use crate::platform::{
     ActiveWindow, CursorSink, DeskPlan, Desktop, Geometry, MonitorSpec, NotYet, Output,
     OutputHealth, OutputKey, VirtualSpec, dialogs,
 };
-use crate::router::Router;
+use crate::router::{Router, StreamTx};
 use crate::screen::{ScreenId, SizeAction, SizeGuard};
 
 mod encoders;
@@ -83,38 +84,83 @@ pub struct Shared {
 /// Starts the worker's thread: once the worker `before` is gone, it connects and works
 /// until asked to end; then `gone` is set.
 pub fn spawn(shared: Shared, start: Start, before: Option<Gone>, gone: &Gone) {
-    let mark_gone = {
-        let gone = gone.clone();
-        move || {
-            let (lock, ring) = &*gone;
-            *lock.lock().unwrap() = true;
-            ring.notify_all();
+    let (events, generation) = (shared.events.clone(), shared.generation);
+    let spawned = desk_thread(Arc::clone(gone), events, generation, move || {
+        if let Some(before) = before {
+            // A step like any other: a worker before that hangs shows here too.
+            shared
+                .steps
+                .begin("waiting for the last desktop worker to finish");
+            let (lock, ring) = &*before;
+            let _done = ring.wait_while(lock.lock().unwrap(), |done| !*done);
+            shared.steps.end();
         }
-    };
-    let spawned = std::thread::Builder::new()
-        .name("desk".into())
-        .spawn(move || {
-            let (events, generation) = (shared.events.clone(), shared.generation);
-            if let Some(before) = before {
-                // A step like any other: a worker before that hangs shows here too.
-                shared
-                    .steps
-                    .begin("waiting for the last desktop worker to finish");
-                let (lock, ring) = &*before;
-                let _done = ring.wait_while(lock.lock().unwrap(), |done| !*done);
-                shared.steps.end();
-            }
-            if let Some(worker) = Worker::connect(shared, &start) {
-                worker.run();
-            }
-            mark_gone();
-            events.send(Event::Desk(generation, Done::Gone));
-        });
+        if let Some(worker) = Worker::connect(shared, &start) {
+            worker.run();
+        }
+    });
     if let Err(e) = spawned {
         error!("no thread for the desktop: {e}");
-        let (lock, ring) = &**gone;
-        *lock.lock().unwrap() = true;
-        ring.notify_all();
+        mark_gone(gone);
+    }
+}
+
+/// The worker's thread, doing `work` (see [`spawn`]) with [`EndDesk`] to say its end.
+fn desk_thread(
+    gone: Gone,
+    events: EventSink,
+    generation: u64,
+    work: impl FnOnce() + Send + 'static,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("desk".into())
+        .spawn(move || {
+            let mut end = EndDesk {
+                gone,
+                events,
+                generation,
+                panicked: true,
+            };
+            work();
+            end.panicked = false;
+        })
+        .map(drop)
+}
+
+/// Sets `gone`: the worker is gone, and the next one may start.
+fn mark_gone(gone: &Gone) {
+    let (lock, ring) = &**gone;
+    *lock.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    ring.notify_all();
+}
+
+/// Says that the worker ended, however it ends: also when it panics, or the next
+/// worker would wait for it forever, quitting would wait for it, and the control loop
+/// would go on handing work to nobody. Sets `gone`, then tells the control loop
+/// ([`Done::Gone`]), which ends the program when the worker of its screens panicked
+/// (see `Brain::desk`). Not started again in this process: the worker owns the
+/// outputs and encoders, which went with it unwound, while the control loop's model of
+/// the screens still has them, and the desktop was not put back; the watchdog ends the
+/// program for a worker that cannot go on already (`watch.rs`). It writes nothing to
+/// the log: a panic is there already (the panic hook).
+struct EndDesk {
+    gone: Gone,
+    events: EventSink,
+    generation: u64,
+    /// The work did not return: the thread unwinds.
+    panicked: bool,
+}
+
+impl Drop for EndDesk {
+    fn drop(&mut self) {
+        mark_gone(&self.gone);
+        // Once the control loop is gone (the program quits), this goes nowhere.
+        self.events.send(Event::Desk(
+            self.generation,
+            Done::Gone {
+                panicked: self.panicked,
+            },
+        ));
     }
 }
 
@@ -175,6 +221,9 @@ impl Made {
 /// sends nothing more, and a headset never gets frames of two encoders for one stream.
 struct Running {
     encoder: Encoder,
+    /// Its number among the encoders this worker started: what it says of itself
+    /// carries it (see `Job::Encoder`).
+    number: u64,
     retired: Arc<AtomicBool>,
     /// When it started.
     since: Instant,
@@ -315,6 +364,9 @@ pub struct Worker {
     taken: u64,
     /// Encoders left behind (a start, stop or pause that ran out of time), by kind.
     behind: Arc<timed::Behind<Kind>>,
+    /// How many encoders it began to start: the last one's number (see
+    /// [`Running::number`]).
+    encoders_started: std::cell::Cell<u64>,
     /// Panels it made (or tried to) for these jobs: each is made once.
     detached: std::collections::BTreeSet<JobId>,
     /// The desktop is to be laid out again.
@@ -411,6 +463,7 @@ impl Worker {
             taken: 0,
             detached: std::collections::BTreeSet::new(),
             behind: Arc::default(),
+            encoders_started: std::cell::Cell::new(0),
             layout_due: false,
             applied: (Vec::new(), Vec::new()),
             layout_waits: false,
@@ -438,9 +491,7 @@ impl Worker {
             if let Some(w) = mail.wanted {
                 self.take(w);
             }
-            for job in mail.jobs {
-                self.job(job);
-            }
+            self.jobs(mail.jobs);
             if !self.work() {
                 break;
             }
@@ -516,7 +567,7 @@ impl Worker {
     }
 
     /// The pointer apart from the pictures (`apart`) or in them: the desktop is told
-    /// (the router hears the pointer from it while apart), and where that reaches only
+    /// (the pointer's sender hears it from it while apart), and where that reaches only
     /// streams started after it, the running ones start over (see `next_step`).
     fn set_cursor_apart(&mut self, apart: bool) {
         if apart == self.cursor_apart {
@@ -531,10 +582,10 @@ impl Worker {
             "drawing the mouse pointer into the pictures"
         });
         // What it said before is no news: it says the pointer anew at once.
-        self.shared.router.cursor_forget();
+        self.shared.router.cursor().forget();
         let sink = apart.then(|| {
             let router = self.shared.router.clone();
-            CursorSink::new(move |event| router.cursor(event))
+            CursorSink::new(move |event| router.cursor().event(event))
         });
         source.set_apart(sink);
         self.cursor_restarts = source.restarts_streams();
@@ -570,9 +621,7 @@ impl Worker {
             if let Some(w) = newer {
                 self.take(w);
             }
-            for job in jobs {
-                self.job(job);
-            }
+            self.jobs(jobs);
             let Some(step) = self.next_step() else {
                 break;
             };
@@ -739,14 +788,14 @@ impl Worker {
         self.begin("looking after the outputs");
         self.check_sizes();
         self.check_scales();
-        self.check_closed();
+        self.check_closed(Vec::new());
         self.check_paused();
         if !self.stopped_told && self.desktop.stopped_on_pc() {
             warn!("the person stopped Prostir's use of the screen on the PC");
             self.stopped_told = true;
             self.done(Done::StoppedOnPc);
         }
-        self.retry_unopened();
+        self.note_opened();
         self.check_primary();
         self.check_panels();
         self.end();

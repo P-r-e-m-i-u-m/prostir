@@ -23,7 +23,7 @@ use crate::i18n::t;
 use crate::platform::{self, MonitorSpec};
 use crate::screen::ScreenId;
 use crate::worker::JobId;
-use crate::{Brain, brain, errors, pairing, publish, requests};
+use crate::{Brain, brain, errors, publish, requests};
 
 /// The command for the headset a request is, if it is one.
 fn command_of(request: &Request) -> Option<Command> {
@@ -472,7 +472,7 @@ impl Brain {
             let text = t("pc-local-the-code-six-digits");
             return self.answer(reply, CtlReply::failed(ApiError::BadArgument, text));
         }
-        if self.code_reply.is_some() || !pairing::type_code(digits) {
+        if self.code_reply.is_some() || !self.pairing.type_code(digits) {
             let text = t("pc-local-no-headset-is-waiting-for-a");
             return self.answer(reply, CtlReply::failed(ApiError::NotAllowed, text));
         }
@@ -492,7 +492,7 @@ impl Brain {
     /// `no_pairing_code`: not while a pairing code is good, and not after one came
     /// meanwhile either (a picture of the desktop may show it).
     fn screenshot(&mut self, n: u32, no_pairing_code: bool, reply: Reply) {
-        if no_pairing_code && pairing::code_alive() {
+        if no_pairing_code && self.pairing.code_alive(Instant::now()) {
             return self.answer(reply, code_in_the_way());
         }
         let Some(displays) = self.displays.as_mut() else {
@@ -526,7 +526,8 @@ impl Brain {
         let Some((reply, no_pairing_code)) = self.shots.take(generation, job) else {
             return false;
         };
-        let result = shot_result(result, answer, no_pairing_code, pairing::code_alive());
+        let alive = self.pairing.code_alive(Instant::now());
+        let result = shot_result(result, answer, no_pairing_code, alive);
         self.answer(reply, result);
         true
     }
@@ -567,26 +568,20 @@ impl Brain {
         let now = Instant::now();
         self.door.notice_up(true, now);
         let until = now + crate::door::NOTICE_TIME;
-        let events = self.events.clone();
-        let spawned = std::thread::Builder::new()
-            .name("notice".into())
-            .spawn(move || {
-                let mut pressed = false;
-                while let Some(left) = until.checked_duration_since(Instant::now()) {
-                    if !notice.wait(left) {
-                        break;
-                    }
-                    if let Some(said) = notice.check() {
-                        pressed = said == platform::Said::Button(0);
-                        break;
-                    }
+        let spawned = watch_notice(self.events.clone(), move || {
+            let mut pressed = false;
+            while let Some(left) = until.checked_duration_since(Instant::now()) {
+                if !notice.wait(left) {
+                    break;
                 }
-                drop(notice);
-                if pressed {
-                    events.send(crate::events::Event::Notice(true));
+                if let Some(said) = notice.check() {
+                    pressed = said == platform::Said::Button(0);
+                    break;
                 }
-                events.send(crate::events::Event::Notice(false));
-            });
+            }
+            drop(notice);
+            pressed
+        });
         if let Err(e) = spawned {
             warn!("no notice of the new headset: {e}");
             self.door.notice_up(false, now);
@@ -729,7 +724,15 @@ impl Brain {
             Request::ForgetHeadset { headset } => self.forget(&headset),
             Request::SetInput { headset, on } => self.input_of(&headset, on),
             Request::ForgetAll => {
+                // As the tray's item, which waits for the disk: said done only once it
+                // is there, as forgetting one headset is.
                 self.tray(platform::TrayCommand::ForgetHeadsets);
+                if !self.store.trust_saved() {
+                    return CtlReply::failed(
+                        ApiError::Other,
+                        t("pc-control-headsets-forgotten-not-saved"),
+                    );
+                }
                 done()
             }
             Request::ShowSettings => match open_settings() {
@@ -744,14 +747,18 @@ impl Brain {
             }
             Request::SetMic { .. } => unsupported(t("pc-local-the-headset-microphone-is-switched")),
             Request::PairNewHeadset => {
-                let seconds = self
-                    .door
-                    .open_pairing(Instant::now(), crate::door::pairing_time());
+                let seconds = self.open_pairing();
                 info!("pairing a new headset: from the local API");
                 CtlReply::Pairing(seconds)
             }
             Request::StopPairing => {
-                self.door.stop_pairing();
+                self.stop_pairing();
+                done()
+            }
+            Request::StopPairingAttempt => {
+                if self.pairing.stop_attempt() {
+                    info!("the person at the PC stopped the attempt to pair");
+                }
                 done()
             }
             // Handled in `ctl`: answered once the attempt ends, or once the desktop
@@ -962,28 +969,23 @@ impl Brain {
     fn forget(&mut self, which: &str) -> CtlReply {
         let key = match self.paired_headset(which) {
             Ok(key) => key,
+            // Forgotten already, maybe by a forget that was not saved yet: asked again,
+            // the person hears whether it is on disk now.
+            Err(_) if !self.store.headsets_saved() => {
+                return CtlReply::failed(ApiError::Other, t("pc-local-forgetting-not-saved"));
+            }
             Err(reply) => return reply,
         };
-        let removed = self.security.trusted.lock().unwrap().remove(&key);
-        if let Err(e) = removed {
-            warn!("cannot forget the headset: {e}");
-            return CtlReply::failed(ApiError::Other, e.to_string());
-        }
-        info!(
-            "forgot headset {}",
-            prostir_proto::secure::fingerprint(&key)
-        );
-        self.keep_seen_of_paired();
         // It can no longer find the PC; the headsets still trusted get the new secret
         // now, in their sessions, or at their next (the one they have stays valid for
         // them until then).
         let sessions = &self.sessions;
-        let secret = self
-            .security
-            .new_find_secret(&[key], |k| *k != key && sessions.contains_key(k));
-        for (other, session) in &self.sessions {
-            if *other != key {
-                session.send(prostir_proto::HostMsg::FindSecret { secret });
+        let secret = self.store.forget(&key, |k| sessions.contains_key(k));
+        if let Some(secret) = secret {
+            for (other, session) in &self.sessions {
+                if *other != key {
+                    session.send(prostir_proto::HostMsg::FindSecret { secret });
+                }
             }
         }
         self.end_session(
@@ -992,6 +994,13 @@ impl Brain {
             api::Reason::Forgotten,
             Ok(()),
         );
+        // Said done only once it is on disk: a headset said forgotten (a stolen one)
+        // must not be trusted again at the next start. Not saved, it stays forgotten
+        // while Prostir runs, and the writer tries again until it is.
+        if !self.store.headsets_saved() {
+            warn!("forgetting the headset was not saved");
+            return CtlReply::failed(ApiError::Other, t("pc-local-forgetting-not-saved"));
+        }
         done()
     }
 
@@ -1001,10 +1010,18 @@ impl Brain {
             Ok(key) => key,
             Err(reply) => return reply,
         };
-        match self.set_input(&key, on) {
-            Some(_) => done(),
-            None => CtlReply::failed(ApiError::BadArgument, t("pc-local-access-line-mistyped")),
+        if self.set_input(&key, on).is_none() {
+            return CtlReply::failed(ApiError::BadArgument, t("pc-local-access-line-mistyped"));
         }
+        // Turned off, said done only once it is on disk, like forgetting: else a restart
+        // would give the headset the mouse and keyboard again. Asked again while it is
+        // off already, the person hears whether it is on disk now. Not saved, it stays
+        // off while Prostir runs, and the writer tries again until it is.
+        if !on && !self.store.headsets_saved() {
+            warn!("turning the headset's mouse and keyboard off was not saved");
+            return CtlReply::failed(ApiError::Other, t("pc-local-input-off-not-saved"));
+        }
+        done()
     }
 
     /// The paired headset `which` names: its fingerprint, its whole key, or else its
@@ -1012,22 +1029,20 @@ impl Brain {
     fn paired_headset(&self, which: &str) -> Result<[u8; 32], CtlReply> {
         let which = which.trim();
         let found: Vec<[u8; 32]> = {
-            let trusted = self.security.trusted.lock().unwrap();
-            let by_key: Vec<[u8; 32]> = trusted
-                .entries()
+            let peers = self.store.peers();
+            let by_key: Vec<[u8; 32]> = peers
                 .iter()
-                .filter(|(key, _)| {
-                    prostir_proto::secure::fingerprint(key).eq_ignore_ascii_case(which)
-                        || prostir_proto::secure::to_hex(key).eq_ignore_ascii_case(which)
+                .filter(|p| {
+                    prostir_proto::secure::fingerprint(&p.key).eq_ignore_ascii_case(which)
+                        || prostir_proto::secure::to_hex(&p.key).eq_ignore_ascii_case(which)
                 })
-                .map(|(key, _)| *key)
+                .map(|p| p.key)
                 .collect();
             if by_key.is_empty() {
-                trusted
-                    .entries()
+                peers
                     .iter()
-                    .filter(|(_, name)| name == which)
-                    .map(|(key, _)| *key)
+                    .filter(|p| p.name == which)
+                    .map(|p| p.key)
                     .collect()
             } else {
                 by_key
@@ -1046,24 +1061,9 @@ impl Brain {
         }
     }
 
-    /// When each headset was seen is kept for the paired ones only.
-    pub(crate) fn keep_seen_of_paired(&mut self) {
-        let paired: Vec<[u8; 32]> = {
-            let trusted = self.security.trusted.lock().unwrap();
-            trusted.entries().iter().map(|(key, _)| *key).collect()
-        };
-        self.store.keep_seen_of(&paired);
-    }
-
     /// A headset's name as it was paired.
     pub(crate) fn headset_name(&self, key: &[u8; 32]) -> String {
-        self.security
-            .trusted
-            .lock()
-            .unwrap()
-            .label(key)
-            .unwrap_or_default()
-            .to_owned()
+        self.store.peers().name(key).unwrap_or_default().to_owned()
     }
 
     /// A headset's session ended: said on the local API.
@@ -1123,7 +1123,10 @@ impl Brain {
 
     /// Everything the local API shows, as it is now, with the `scene` it shows.
     fn api_state(&self, scene: Option<api::Scene>) -> api::State {
+        #[cfg(test)]
+        STATES_BUILT.with(|n| n.set(n.get() + 1));
         let wanted = self.store.wanted();
+        let peers = self.store.peers();
         let mut order: Vec<_> = self.sessions.iter().collect();
         order.sort_by_key(|(_, s)| s.id);
         let lead = self
@@ -1132,23 +1135,21 @@ impl Brain {
             .and_then(|key| self.sessions.get(&key))
             .or_else(|| order.first().map(|(_, s)| *s));
         let headsets = {
-            let trusted = self.security.trusted.lock().unwrap();
             let mut keys: Vec<[u8; 32]> = order.iter().map(|(key, _)| **key).collect();
             keys.extend(
-                trusted
-                    .entries()
+                peers
                     .iter()
-                    .map(|(key, _)| *key)
+                    .map(|p| p.key)
                     .filter(|key| !self.sessions.contains_key(key)),
             );
             keys.iter()
                 .map(|key| {
-                    let access = wanted.access_of(key);
+                    let access = peers.access_of(key);
                     let session = self.sessions.get(key);
                     let seen = self.store.last_seen(key);
                     api::Headset {
                         key: prostir_proto::secure::fingerprint(key),
-                        name: trusted.label(key).unwrap_or_default().to_owned(),
+                        name: peers.name(key).unwrap_or_default().to_owned(),
                         model: session.map(|s| s.caps().model.clone()).unwrap_or_default(),
                         app: seen.map(|s| s.app.clone()).unwrap_or_default(),
                         last_seen: seen.map(|s| s.at),
@@ -1355,8 +1356,9 @@ impl Brain {
             },
             pairing: self.door.pairing_state(
                 Instant::now(),
-                pairing::code_shown(),
-                pairing::code_for(),
+                self.pairing.code_shown(),
+                self.pairing.code_for(),
+                self.pairing.pairing_now(),
             ),
             nearby: self.door.nearby(),
             counting: crate::usage::possible().then_some(wanted.count),
@@ -1464,6 +1466,38 @@ fn api_display(d: &wire::Display, output: String) -> api::Display {
         state,
         failure,
     }
+}
+
+/// Tells the control loop that the notice of a new headset is gone once its thread
+/// ends, however it ends: also when it panics, or the notice would count as up until
+/// its time ran out (no other notice meanwhile, and the program would not leave). It
+/// writes nothing to the log: a panic is there already (the panic hook), and the notice
+/// leaves nothing behind that the person would miss.
+struct NoticeGone(crate::events::EventSink);
+
+impl Drop for NoticeGone {
+    fn drop(&mut self) {
+        // Once the control loop is gone (the program quits), this goes nowhere.
+        self.0.send(crate::events::Event::Notice(false));
+    }
+}
+
+/// The thread that waits for the notice of a new headset: `pressed` waits for its
+/// button, and says whether it was pressed (`Event::Notice(true)`). Then, however it
+/// ends, `Event::Notice(false)`.
+fn watch_notice(
+    events: crate::events::EventSink,
+    pressed: impl FnOnce() -> bool + Send + 'static,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("notice".into())
+        .spawn(move || {
+            let gone = NoticeGone(events);
+            if pressed() {
+                gone.0.send(crate::events::Event::Notice(true));
+            }
+        })
+        .map(drop)
 }
 
 /// This program, to start again (the window, the service): as a wrapper (Nix) names
@@ -1589,8 +1623,62 @@ fn start_detached(errors: std::process::Stdio) -> std::io::Result<std::process::
 }
 
 #[cfg(test)]
+thread_local! {
+    /// How many times the state of the local API was built on this thread: what the
+    /// control loop's tests count, to see which events cost a pass.
+    pub(crate) static STATES_BUILT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::sync::mpsc::{Receiver, RecvTimeoutError};
+
+    use crate::events::Event;
+
+    /// Whether the next event within 5 s is the notice's `Notice(pressed)`; panics on
+    /// any other event, or none.
+    fn notice_said(told: &Receiver<Event>) -> bool {
+        match told.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(Event::Notice(pressed)) => pressed,
+            Ok(_) => panic!("another event"),
+            Err(e) => panic!("the control loop was not told: {e}"),
+        }
+    }
+
+    /// The thread is gone with its sink: nothing more comes.
+    fn nothing_more(told: &Receiver<Event>) {
+        assert_eq!(
+            told.recv_timeout(std::time::Duration::from_secs(5)).err(),
+            Some(RecvTimeoutError::Disconnected)
+        );
+    }
+
+    /// A notice whose thread panics still tells the control loop that it is gone.
+    #[test]
+    fn a_notice_that_panics_is_gone_for_the_control_loop() {
+        let (events, told) = crate::events::channel();
+        watch_notice(events, || panic!("a bug while waiting for the notice")).unwrap();
+        assert!(!notice_said(&told), "gone");
+        nothing_more(&told);
+    }
+
+    /// A notice that ends says once that it is gone, after its button when that was
+    /// pressed.
+    #[test]
+    fn a_notice_that_ends_says_so_once() {
+        let (events, told) = crate::events::channel();
+        watch_notice(events, || false).unwrap();
+        assert!(!notice_said(&told), "gone");
+        nothing_more(&told);
+
+        let (events, told) = crate::events::channel();
+        watch_notice(events, || true).unwrap();
+        assert!(notice_said(&told), "pressed");
+        assert!(!notice_said(&told), "gone");
+        nothing_more(&told);
+    }
 
     /// The log says what a request asks and with what, never a pairing code.
     #[test]

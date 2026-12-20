@@ -1,8 +1,9 @@
 //! The arrangement as its files keep it: `layout.txt` (the desk) and `keyboard.txt`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use glam::{Quat, Vec3};
+use prostir_layout::space::{MOST_ARC, SNAPS_FLAT};
 
 use super::{Key, Placement};
 use crate::ids::{DisplayKey, PcId};
@@ -33,9 +34,9 @@ pub type PixelSize = (u32, u32);
 /// An arrangement as `layout.txt` keeps the desk one, of the displays of every PC.
 #[derive(Clone)]
 pub struct Arrangement<K = DisplayKey> {
-    pub placements: HashMap<K, Placement>,
+    pub placements: BTreeMap<K, Placement>,
     /// The stream size each placement was made for.
-    pub sizes: HashMap<K, PixelSize>,
+    pub sizes: BTreeMap<K, PixelSize>,
     /// The eye and the yaw the arrangement was laid out around.
     pub center: Option<(Vec3, f32)>,
     /// The circle it stands on.
@@ -43,16 +44,20 @@ pub struct Arrangement<K = DisplayKey> {
     /// How far its frame is tilted up (see [`frame`]): the arrangement's, not the
     /// preset's, so a profile laid out lying down is seen so whatever the preset.
     pub tilt: f32,
+    /// The monitors bent by hand, each round its own angle (radians, 0 to
+    /// `space::MOST_ARC`): see `World::curve_of`.
+    pub bends: BTreeMap<K, f32>,
 }
 
 impl<K> Default for Arrangement<K> {
     fn default() -> Self {
         Self {
-            placements: HashMap::new(),
-            sizes: HashMap::new(),
+            placements: BTreeMap::new(),
+            sizes: BTreeMap::new(),
             center: None,
             radius: None,
             tilt: 0.0,
+            bends: BTreeMap::new(),
         }
     }
 }
@@ -68,10 +73,13 @@ impl Desk {
     /// tilt 0
     /// cinema 0123456789abcdef:3
     /// rows 0123456789abcdef:3 0123456789abcdef:1 / 0123456789abcdef:2
+    /// bend 0123456789abcdef:3 35
     /// 0123456789abcdef:3 -0.6 1.6 -1.2 0 0.2 0 0.98 0.77 2560x1440
     /// ```
     ///
-    /// A `rows` line is the rows one PC's desktop was last laid out by, top to bottom
+    /// A `bend` line is a monitor bent by hand round its own angle, in degrees (more
+    /// than 120 is taken as 120; less than none, or not a number, is no line). A `rows`
+    /// line is the rows one PC's desktop was last laid out by, top to bottom
     /// (`/` between them), each left to right. `by-hand` says a hand put the PC's own
     /// displays where they stand, and `allowed` the pairs (one of them, a monitor, how
     /// deep from the eye and leaning; `/` between them) that may stay seen into each
@@ -81,7 +89,8 @@ impl Desk {
     /// alone, see `persist`). Within, a line whose first word this version does not
     /// know is kept (in what comes back) to be written after the file's own lines; so
     /// is what follows the words it reads on a line of fixed length (the size of a
-    /// place, `center`, `radius`, `tilt`, `cinema`), to be put back on that line; one
+    /// place, `center`, `radius`, `tilt`, `cinema`, `bend`), to be put back on that
+    /// line; one
     /// whose value it cannot read is passed over (and counted): a display without its
     /// line is placed afresh, the center and the circle without theirs are the usual
     /// ones.
@@ -149,6 +158,16 @@ impl Desk {
                     .filter(|(pc, _)| !rows.contains_key(pc))
                     .map(|(pc, r)| rows.insert(pc, r))
                     .map(|_| ""),
+                "bend" => {
+                    let (own, tail) = split_after(rest, 2);
+                    parse_bend(own)
+                        .filter(|(key, _)| !saved.bends.contains_key(key))
+                        .map(|(key, angle)| {
+                            saved.bends.insert(key, angle);
+                            head = format!("bend {key}");
+                            tail
+                        })
+                }
                 // Not a display either: a line of a newer version.
                 _ if DisplayKey::parse(word).is_none() => {
                     skipped.kept.line(&line);
@@ -214,16 +233,17 @@ impl Desk {
     }
 
     /// Keeps `placements` (made for the stream `sizes`, around `center` with its frame
-    /// tilted up by `tilt`, on the circle of `radius`) as the desk arrangement, unless
-    /// they are the cinema view; true when
+    /// tilted up by `tilt`, on the circle of `radius`, those bent by hand as `bends`
+    /// says) as the desk arrangement, unless they are the cinema view; true when
     /// kept, and `layout.txt` is to be written. What is kept is what the file says:
     /// a size only for a placement. Its maps keep their memory from one time to the
     /// next.
     pub fn keep(
         &mut self,
         placements: impl IntoIterator<Item = (DisplayKey, Placement)>,
-        sizes: &HashMap<DisplayKey, PixelSize>,
+        sizes: &BTreeMap<DisplayKey, PixelSize>,
         (center, radius, tilt): ((Vec3, f32), f32, f32),
+        bends: &BTreeMap<DisplayKey, f32>,
         cinema: bool,
     ) -> bool {
         if cinema {
@@ -246,6 +266,10 @@ impl Desk {
         saved.center = Some(center).filter(|(eye, yaw)| eye.is_finite() && yaw.is_finite());
         saved.radius = Some(radius).filter(|r| r.is_finite() && *r > 0.1);
         saved.tilt = upright(tilt);
+        saved.bends.clear();
+        saved
+            .bends
+            .extend(bends.iter().filter_map(|(k, a)| Some((*k, own_angle(*a)?))));
         true
     }
 
@@ -260,14 +284,16 @@ impl Desk {
         std::mem::replace(&mut self.cinema, screen) != screen
     }
 
-    /// Forgets the places of the displays `gone`, and the cinema's pick if it is one of
-    /// them, and takes them out of their rows; true when it had one of them, and
-    /// `layout.txt` is to be written.
+    /// Forgets the places of the displays `gone`, the cinema's pick if it is one of
+    /// them, and how deep they were allowed to be seen into the PC's own displays, and
+    /// takes them out of their rows; true when it had one of them, and `layout.txt` is to
+    /// be written.
     pub fn forget(&mut self, gone: &[DisplayKey]) -> bool {
         let saved = &mut self.saved;
-        let before = saved.placements.len();
+        let before = (saved.placements.len(), saved.bends.len());
         saved.placements.retain(|k, _| !gone.contains(k));
         saved.sizes.retain(|k, _| !gone.contains(k));
+        saved.bends.retain(|k, _| !gone.contains(k));
         let picked = self.cinema.is_some_and(|k| gone.contains(&k));
         if picked {
             self.cinema = None;
@@ -282,7 +308,13 @@ impl Desk {
             rows.retain(|r| !r.is_empty());
         }
         self.rows.retain(|_, r| !r.is_empty());
-        saved.placements.len() != before || picked || in_rows
+        let allowed = self.pc_allowed.len();
+        self.pc_allowed
+            .retain(|a| !gone.contains(&a.0) && !gone.contains(&a.1));
+        (saved.placements.len(), saved.bends.len()) != before
+            || picked
+            || in_rows
+            || self.pc_allowed.len() != allowed
     }
 
     /// The rows PC `pc`'s desktop was last laid out by (empty: none kept).
@@ -349,6 +381,9 @@ impl Desk {
                 );
             }
             out.push('\n');
+        }
+        for (key, angle) in &saved.bends {
+            let _ = writeln!(out, "bend {key} {}", degrees(*angle));
         }
         for key in ascending(&saved.placements) {
             if let Some(p) = saved.placements.get(&key) {
@@ -443,19 +478,10 @@ pub fn write_keyboard(out: &mut String, place: &Placement) {
     write_place(out, place, None);
 }
 
-/// The keys of `map` from the smallest up, without a sorted copy (an arrangement has
-/// a handful).
-pub(super) fn ascending<K: Key, V>(map: &HashMap<K, V>) -> impl Iterator<Item = K> + '_ {
-    let mut last: Option<K> = None;
-    std::iter::from_fn(move || {
-        let next = map
-            .keys()
-            .copied()
-            .filter(|id| last.is_none_or(|l| *id > l))
-            .min()?;
-        last = Some(next);
-        Some(next)
-    })
+/// The keys of `map` from the smallest up, without a copy (a `BTreeMap` walks its keys
+/// in order, so what depends on the walk gives the same result in every run).
+pub(super) fn ascending<K: Key, V>(map: &BTreeMap<K, V>) -> impl Iterator<Item = K> + '_ {
+    map.keys().copied()
 }
 
 /// ` x y z qx qy qz qw width`, then the stream size it was placed for (` 2560x1440`)
@@ -570,6 +596,38 @@ pub(crate) fn upright(tilt: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// `KEY degrees`: a monitor bent by hand (see [`Desk::parse`]), its angle in radians.
+fn parse_bend(text: &str) -> Option<(DisplayKey, f32)> {
+    let (key, angle) = text.split_once(' ')?;
+    Some((DisplayKey::parse(key)?, parse_angle(angle)?))
+}
+
+/// An angle a monitor is bent round as the files say it (degrees: more than 120 is
+/// 120, less than none or not a number is none), in radians.
+pub(crate) fn parse_angle(text: &str) -> Option<f32> {
+    let degrees: f32 = text.parse().ok()?;
+    own_angle(degrees.to_radians())
+}
+
+/// `angle` (radians) as a monitor may be bent round: no more than
+/// `space::MOST_ARC`, flat under `space::SNAPS_FLAT`; none for less than nothing or
+/// not a number.
+pub(crate) fn own_angle(angle: f32) -> Option<f32> {
+    (angle >= 0.0).then(|| {
+        if angle < SNAPS_FLAT {
+            0.0
+        } else {
+            angle.min(MOST_ARC)
+        }
+    })
+}
+
+/// `angle` (radians) in degrees as the files say it: to a hundredth of a degree, so
+/// what is read is written again as it was.
+pub(crate) fn degrees(angle: f32) -> f32 {
+    (angle.to_degrees() * 100.0).round() / 100.0
 }
 
 /// A circle's radius: a number over 10 cm.

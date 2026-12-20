@@ -2,6 +2,7 @@
 //! `io.github.prostir_app.Prostir1`, the `StateChanged` signal, and the name
 //! coming and going on the bus.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use zbus::blocking::{Connection, MessageIterator, Proxy};
@@ -10,6 +11,7 @@ use zbus::proxy::CacheProperties;
 use zbus::{MatchRule, Message};
 
 use crate::api::*;
+use crate::sync::lock;
 
 /// A command for the headset waits up to 30 s for the headset; the service answers
 /// within this.
@@ -65,7 +67,7 @@ impl DbusClient {
     }
 }
 
-#[allow(clippy::needless_pass_by_value, reason = "made for map_err(broken)")]
+#[expect(clippy::needless_pass_by_value, reason = "made for map_err(broken)")]
 fn broken(e: zbus::Error) -> ClientError {
     ClientError::Broken(e.to_string())
 }
@@ -153,10 +155,10 @@ impl Client for DbusClient {
     }
 
     fn watch(&self, sink: Sink) -> Result<(), ClientError> {
-        let sink = std::sync::Arc::new(sink);
+        let sink = Arc::new(sink);
         // Who owns the name now: a StateChanged from anyone else on the bus is not
         // the service's, whatever its path and interface say.
-        let owner = std::sync::Arc::new(std::sync::Mutex::new(name_owner(&self.conn)));
+        let owner = Arc::new(std::sync::Mutex::new(name_owner(&self.conn)));
         // Signals from whoever owns the name; matched by path and interface, so the
         // subscription works before the service has appeared.
         let changed = MatchRule::builder()
@@ -166,12 +168,12 @@ impl Client for DbusClient {
             .and_then(|b| b.path(OBJECT_PATH))
             .map_err(broken)?
             .build();
-        let s = sink.clone();
-        let o = owner.clone();
+        let s = Arc::clone(&sink);
+        let o = Arc::clone(&owner);
         iterate(&self.conn, changed, "api-signals", move |msg| {
             let header = msg.header();
             let from = header.sender().map(|s| s.as_str().to_owned());
-            if from.is_none() || from != *o.lock().unwrap() {
+            if from.is_none() || from != *lock(&o) {
                 log::debug!("StateChanged from {from:?}, not the service: ignored");
                 return;
             }
@@ -192,7 +194,7 @@ impl Client for DbusClient {
             let Ok((_, _, new)) = msg.body().deserialize::<(String, String, String)>() else {
                 return;
             };
-            *owner.lock().unwrap() = (!new.is_empty()).then(|| new.clone());
+            *lock(&owner) = (!new.is_empty()).then(|| new.clone());
             sink(if new.is_empty() {
                 Change::Vanished
             } else {
@@ -244,11 +246,14 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn connect(bus: &Bus) -> Connection {
+        builder(bus).build().unwrap()
+    }
+
+    /// What `connect` builds, for a caller that serves an object on it first.
+    pub(crate) fn builder(bus: &Bus) -> zbus::blocking::connection::Builder<'static> {
         zbus::blocking::connection::Builder::address(bus.address.as_str())
             .unwrap()
             .method_timeout(Duration::from_secs(5))
-            .build()
-            .unwrap()
     }
 
     struct Service {
@@ -261,7 +266,7 @@ pub(crate) mod tests {
             (self.revision, r#"{"v":1,"pc":{"name":"desk"}}"#.into())
         }
 
-        #[allow(clippy::needless_pass_by_value, reason = "a D-Bus method's argument")]
+        #[expect(clippy::needless_pass_by_value, reason = "a D-Bus method's argument")]
         fn call(&mut self, request: String) -> Result<String, ServiceError> {
             if request.contains("remove_monitor") {
                 return Err(ServiceError::LastDisplay("Keep one monitor.".into()));
@@ -281,13 +286,23 @@ pub(crate) mod tests {
         Unsupported(String),
     }
 
+    /// The service, built the way `local_api` builds the real one. zbus answers method
+    /// calls from a task it starts in the background, and drops any call that comes in
+    /// before that task listens. `object_server().at()` starts the task without waiting
+    /// for it, so with `request_name()` after it the name can appear, and the client's
+    /// first call arrive, while the task is not listening yet: the call is lost and the
+    /// client waits out its timeout. The builder waits until the task listens before it
+    /// asks for the name.
     fn serve(bus: &Bus) -> Connection {
-        let conn = connect(bus);
-        conn.object_server()
-            .at(OBJECT_PATH, Service { revision: 3 })
-            .unwrap();
-        conn.request_name(BUS_NAME).unwrap();
-        conn
+        zbus::blocking::connection::Builder::address(bus.address.as_str())
+            .unwrap()
+            .method_timeout(Duration::from_secs(5))
+            .serve_at(OBJECT_PATH, Service { revision: 3 })
+            .unwrap()
+            .name(BUS_NAME)
+            .unwrap()
+            .build()
+            .unwrap()
     }
 
     #[test]

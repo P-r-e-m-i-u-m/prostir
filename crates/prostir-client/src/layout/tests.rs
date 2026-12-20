@@ -1,10 +1,10 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use glam::{Quat, Vec2, Vec3};
 use prostir_layout::circle;
 use prostir_layout::desk::{self, Spot};
 use prostir_layout::m;
-use prostir_layout::space::Frame;
+use prostir_layout::space::{Bend, Frame};
 use prostir_layout::tidy;
 use prostir_layout::view::Room;
 use prostir_proto::state::DisplayId;
@@ -26,7 +26,7 @@ fn arrange<K: Key>(
     primary: Option<K>,
     mirror: Option<(K, u32, u32)>,
     curve: Option<f32>,
-) -> HashMap<K, Placement> {
+) -> BTreeMap<K, Placement> {
     let physical: Vec<Physical<K>> = mirror
         .map(|(id, w, h)| (id, w, h, None))
         .into_iter()
@@ -40,12 +40,12 @@ fn k(n: u32) -> DisplayKey {
 }
 
 /// `map`, by the displays of the PC of these tests.
-fn keyed<V>(map: HashMap<u32, V>) -> HashMap<DisplayKey, V> {
+fn keyed<V>(map: BTreeMap<u32, V>) -> BTreeMap<DisplayKey, V> {
     map.into_iter().map(|(n, v)| (k(n), v)).collect()
 }
 
 /// `map`, by the numbers of its displays.
-fn numbered<V: Clone>(map: &HashMap<DisplayKey, V>) -> HashMap<u32, V> {
+fn numbered<V: Clone>(map: &BTreeMap<DisplayKey, V>) -> BTreeMap<u32, V> {
     map.iter().map(|(k, v)| (k.id.0, v.clone())).collect()
 }
 
@@ -105,11 +105,9 @@ fn presets_never_overlap() {
         (3840, 2160),
         (1440, 2560),
     ];
-    let mut seed = 0x1234_u64;
+    let mut rng = Rng(0x1234);
     for case in 0..2000 {
-        seed = seed
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        let seed = rng.step();
         let n = 1 + (seed >> 33) as usize % 10;
         let mons: Vec<(u32, u32, u32)> = (0..n)
             .map(|i| {
@@ -187,8 +185,11 @@ fn every_preset_places_everything() {
     }
 }
 
+/// On "Strong" a row's pictures stand where they would flat; each bends round an axis
+/// on the line from its middle through the head, just behind the head: as far behind
+/// it as the bow of a flat one on that circle.
 #[test]
-fn strong_curve_on_arc_is_centred_on_the_head() {
+fn strong_curve_on_arc_bends_round_the_head() {
     let l = arrange(
         Preset::Arc,
         &[(0, 2560, 1440), (1, 2560, 1440)],
@@ -197,12 +198,13 @@ fn strong_curve_on_arc_is_centred_on_the_head() {
         None,
     );
     for p in l.values() {
-        let c = Cylinder::new(p, RADIUS);
-        assert!(
-            Vec2::new(c.center.x, c.center.z).length() < 1e-3,
-            "{:?}",
-            c.center
-        );
+        let c = Cylinder::of(p, Some(Bend::Radius(RADIUS))).expect("curved");
+        let axis = Vec2::new(c.center.x, c.center.z);
+        let middle = Vec2::new(p.position.x, p.position.z);
+        let bow = RADIUS - (RADIUS * RADIUS - p.width * p.width / 4.0).sqrt();
+        assert!((axis.length() - (RADIUS - middle.length())).abs() < 1e-3);
+        assert!(axis.length() <= bow + 1e-3, "{axis}");
+        assert!(axis.dot(middle) <= 0.0, "behind the head: {axis}");
     }
 }
 
@@ -217,17 +219,24 @@ fn curved_hit_matches_flat_at_centre_and_edges() {
         origin: Vec3::ZERO,
         dir: -Vec3::Z,
     };
-    let h = hit_surface(ray, &p, 0.7, Some(1.5)).unwrap();
+    let curve = Some(Bend::Radius(1.5));
+    let h = hit_surface(ray, &p, 0.7, curve).unwrap();
     assert!(h.local.length() < 1e-4);
-    assert!(h.t > 1.0, "the arc bulges away from the viewer");
+    assert!(
+        (h.t - 1.0).abs() < 1e-4,
+        "the middle stays where it is placed"
+    );
     assert!(h.normal.dot(Vec3::Z) > 0.999);
-    // Aiming at the flat edge hits the curved edge (shared chord endpoints).
+    // Its edges come in and towards the viewer: aiming just inside the curved edge hits
+    // it at the edge of the picture, where the flat one's edge is further out.
+    let (end, _) = image_frame(&p, 0.7, curve, Vec2::new(1.0, 0.5));
+    assert!(end.x < 0.6 && end.z > -1.0, "{end}");
     let edge = Ray {
         origin: Vec3::ZERO,
-        dir: Vec3::new(0.599, 0.0, -1.0).normalize(),
+        dir: (end - Vec3::X * 0.001).normalize(),
     };
-    let h = hit_surface(edge, &p, 0.7, Some(1.5)).unwrap();
-    assert!((h.local.x - 0.599).abs() < 0.01, "{:?}", h.local);
+    let h = hit_surface(edge, &p, 0.7, curve).unwrap();
+    assert!(image_uv(&p, 0.7, curve, h.local).x > 0.99, "{:?}", h.local);
     assert!(
         hit_surface(
             Ray {
@@ -236,7 +245,7 @@ fn curved_hit_matches_flat_at_centre_and_edges() {
             },
             &p,
             0.7,
-            Some(1.5)
+            curve
         )
         .is_none()
     );
@@ -260,7 +269,13 @@ fn a_point_of_the_image_is_found_back_at_its_uv() {
         },
     ];
     for p in &places {
-        for curve in [None, Some(1.5), Some(0.8)] {
+        let bends = [
+            None,
+            Some(Bend::Radius(1.5)),
+            Some(Bend::Radius(0.8)),
+            Some(Bend::Angle(1.9)),
+        ];
+        for curve in bends {
             for uv in [
                 Vec2::new(0.5, 0.5),
                 Vec2::new(0.02, 0.03),
@@ -283,11 +298,14 @@ fn a_point_of_the_image_is_found_back_at_its_uv() {
                 assert!(up.dot(p.rotation * Vec3::Y) > 0.9999);
             }
         }
-        assert!((image_width(p, None) - p.width).abs() < 1e-6);
         assert!(
-            image_width(p, Some(1.5)) > p.width,
-            "the arc is longer than its chord"
+            (image_width(p) - p.width).abs() < 1e-6,
+            "the arc is as long as it is wide"
         );
+        for curve in bends.into_iter().flatten() {
+            let c = Cylinder::of(p, Some(curve)).expect("curved");
+            assert!((c.arc_length() - p.width).abs() < 1e-5, "{curve:?}");
+        }
     }
 }
 
@@ -395,8 +413,9 @@ fn curved_mirror_continues_the_cylinder() {
         Some(1.0),
     );
     let (above, mirror) = (out[&1], out[&100]);
-    let a = Cylinder::new(&above, radius);
-    let m = Cylinder::new(&mirror, radius);
+    let curve = Some(Bend::Radius(radius));
+    let a = Cylinder::of(&above, curve).expect("curved");
+    let m = Cylinder::of(&mirror, curve).expect("curved");
     // Same axis (horizontally) and same radius: the edges meet along the whole width.
     assert!(Vec2::new(a.center.x - m.center.x, a.center.z - m.center.z).length() < 1e-3);
     let h_above = 1440.0 * METRES_PER_PIXEL;
@@ -406,19 +425,12 @@ fn curved_mirror_continues_the_cylinder() {
 
 /// The desktop for `placements` as the PC gets it, seen from straight ahead.
 fn desktop_of(
-    placements: &HashMap<u32, Placement>,
+    placements: &BTreeMap<u32, Placement>,
     m: &[(u32, u32, u32)],
     preset: Preset,
     primary: Option<u32>,
 ) -> Desktop<u32> {
-    Desktop::of(
-        placements,
-        m,
-        (Vec3::ZERO, 0.0),
-        tilt(preset),
-        primary,
-        None,
-    )
+    Desktop::of(placements, m, (Vec3::ZERO, 0.0), tilt(preset), primary, &[])
 }
 
 #[test]
@@ -492,7 +504,7 @@ fn the_magnet_needs_a_monitor_almost_against_another() {
     let p = moved(Vec3::new(0.03, 0.01, 0.0));
     let s = stick(
         &p,
-        (&two, None),
+        (&two, &|_| None),
         (Vec3::ZERO, 0.0),
         1,
         &mut StickScratch::default(),
@@ -506,7 +518,7 @@ fn the_magnet_needs_a_monitor_almost_against_another() {
     assert!(
         stick(
             &moved(Vec3::new(0.4, 0.0, 0.0)),
-            (&two, None),
+            (&two, &|_| None),
             (Vec3::ZERO, 0.0),
             1,
             &mut StickScratch::default()
@@ -517,7 +529,7 @@ fn the_magnet_needs_a_monitor_almost_against_another() {
     assert!(
         stick(
             &moved(Vec3::new(0.0, 0.0, 0.5)),
-            (&two, None),
+            (&two, &|_| None),
             (Vec3::ZERO, 0.0),
             1,
             &mut StickScratch::default()
@@ -544,9 +556,9 @@ fn the_magnet_takes_the_neighbours_size() {
             m.position += m.rotation * Vec3::new(-w * (1.0 - k) / 2.0 + 0.02, 0.0, 0.0);
             let mut scratch = StickScratch::default();
             let s = if wall {
-                stick_on_wall(&p, &two, (Vec3::ZERO, 0.0), 1, &mut scratch)
+                stick_on_wall(&p, (&two, &|_| None), (Vec3::ZERO, 0.0), 1, &mut scratch)
             } else {
-                stick(&p, (&two, None), (Vec3::ZERO, 0.0), 1, &mut scratch)
+                stick(&p, (&two, &|_| None), (Vec3::ZERO, 0.0), 1, &mut scratch)
             }
             .expect("sticks");
             let want = if takes { w } else { w * k };
@@ -574,7 +586,7 @@ fn a_group_sticks_as_one_piece() {
     let mut all = Vec::new();
     glued_group(
         &laid,
-        &three,
+        (&three, &|_| None),
         Vec3::ZERO,
         2,
         &mut StickScratch::default(),
@@ -596,7 +608,7 @@ fn a_group_sticks_as_one_piece() {
     let mut group = Vec::new();
     glued_group(
         &p,
-        &three,
+        (&three, &|_| None),
         Vec3::ZERO,
         2,
         &mut StickScratch::default(),
@@ -605,7 +617,7 @@ fn a_group_sticks_as_one_piece() {
     assert_eq!(group, [2], "apart now");
     let s = stick_group(
         &p,
-        (&three, None),
+        (&three, &|_| None),
         (Vec3::ZERO, 0.0),
         far,
         &[next],
@@ -649,7 +661,7 @@ fn dropped_on_a_seam_it_joins_the_nearer_monitor() {
     );
     let s = stick(
         &p,
-        (&three, None),
+        (&three, &|_| None),
         (Vec3::ZERO, 0.0),
         0,
         &mut StickScratch::default(),
@@ -664,8 +676,14 @@ fn on_a_wall_the_magnet_stays_in_the_plane() {
     let mut p = arrange(Preset::Wall, &two, None, None, None);
     let w = p[&0].width;
     p.get_mut(&1).unwrap().position = p[&0].position + Vec3::new(w + 0.1, 0.02, 0.05);
-    let s = stick_on_wall(&p, &two, (Vec3::ZERO, 0.0), 1, &mut StickScratch::default())
-        .expect("sticks");
+    let s = stick_on_wall(
+        &p,
+        (&two, &|_| None),
+        (Vec3::ZERO, 0.0),
+        1,
+        &mut StickScratch::default(),
+    )
+    .expect("sticks");
     assert!((s.placement.position.z - p[&0].position.z).abs() < 1e-5);
     assert!((s.placement.position.x - (p[&0].position.x + w)).abs() < 1e-4);
     assert!((s.placement.position.y - p[&0].position.y).abs() < 1e-4);
@@ -694,7 +712,7 @@ fn a_wall_lines_up_in_its_plane() {
     assert!(gap.abs() < 1e-3, "gap {gap}");
 }
 
-/// What the PC makes of `desktop` as `SetLayout` brings it (as
+/// What the PC makes of `desktop` as `Arrange` brings it (as
 /// `crates/prostir/src/displays/` does): boxes from the wire, planned again.
 fn on_the_pc(
     desktop: &Desktop<u32>,
@@ -730,7 +748,8 @@ fn on_the_pc(
     plan
 }
 
-/// The PC's desktop is the map's, to the pixel.
+/// The PC, planning the headset's plan as it would, makes that plan: the preview on the
+/// map is the desktop (nothing relies on it, but the preview should not jump).
 fn same_on_the_pc(desktop: &Desktop<u32>, m: &[(u32, u32, u32)], primary: Option<u32>) {
     let mut mine = desktop.plan.clone();
     mine.sort_by_key(|s| s.id);
@@ -738,7 +757,7 @@ fn same_on_the_pc(desktop: &Desktop<u32>, m: &[(u32, u32, u32)], primary: Option
 }
 
 /// Whether two monitors cover each other as seen from `center`.
-fn covered(placements: &HashMap<u32, Placement>, m: &[(u32, u32, u32)]) -> bool {
+fn covered(placements: &BTreeMap<u32, Placement>, m: &[(u32, u32, u32)]) -> bool {
     let all = placed(placements, m);
     let seen = prostir_layout::space::see(&frame((Vec3::ZERO, 0.0), tilt(Preset::Arc)), &all);
     seen.iter().enumerate().any(|(i, a)| {
@@ -787,7 +806,7 @@ fn six_overlapping_monitors_make_no_staircase() {
     let widths: Vec<f32> = m.iter().map(|x| x.1 as f32 * METRES_PER_PIXEL).collect();
     let total: f32 = widths.iter().map(|w| angle(*w)).sum();
     let mut yaw = -total / 2.0;
-    let mut p = HashMap::new();
+    let mut p = BTreeMap::new();
     for (x, w) in m.iter().zip(&widths) {
         let a = angle(*w);
         let half = m::asin((w / 2.0 / RADIUS).min(0.95));
@@ -831,11 +850,11 @@ fn two_rows_survive_everything() {
         (4, 1440, 2560),
     ];
     let four = &m[..4];
-    let new = |p: &HashMap<u32, Placement>, of: &[(u32, u32, u32)], gaze: Vec3| {
+    let new = |p: &BTreeMap<u32, Placement>, of: &[(u32, u32, u32)], gaze: Vec3| {
         let id = of[of.len() - 1];
         let others = &of[..of.len() - 1];
         place_new(
-            p,
+            (p, &|_| None),
             others,
             (id.1, id.2),
             center,
@@ -856,8 +875,8 @@ fn two_rows_survive_everything() {
     let desktop = desktop_of(&p, four, Preset::Arc, Some(0));
     assert_eq!(desktop.rows.len(), 2, "{:?}", desktop.rows);
     same_on_the_pc(&desktop, four, Some(0));
-    let same = |q: &HashMap<u32, Placement>, what: &str| {
-        let again = Desktop::of(q, four, center, tilt(Preset::Arc), Some(0), Some(&desktop));
+    let same = |q: &BTreeMap<u32, Placement>, what: &str| {
+        let again = Desktop::of(q, four, center, tilt(Preset::Arc), Some(0), &desktop.rows);
         assert_eq!(again, desktop, "{what}");
     };
     // A monitor added: the others stay, and so do their rows.
@@ -867,14 +886,7 @@ fn two_rows_survive_everything() {
         assert_eq!(with[id], *place, "{id} moved");
     }
     assert!(!covered(&with, &m), "the new one covers nothing");
-    let five = Desktop::of(
-        &with,
-        &m,
-        center,
-        tilt(Preset::Arc),
-        Some(0),
-        Some(&desktop),
-    );
+    let five = Desktop::of(&with, &m, center, tilt(Preset::Arc), Some(0), &desktop.rows);
     let kept: Vec<Vec<u32>> = five
         .rows
         .iter()
@@ -893,8 +905,9 @@ fn two_rows_survive_everything() {
     let mut desk = Desk::default();
     desk.keep(
         keyed(p.clone()),
-        &HashMap::new(),
+        &BTreeMap::new(),
         (center, RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     same(&numbered(&reread(&desk).saved.placements), "restarted");
@@ -919,16 +932,16 @@ fn two_rows_survive_everything() {
 
 /// `top`, moved up as a whole to stand over `below` with a hand's gap.
 fn raised(
-    top: &HashMap<u32, Placement>,
-    below: &HashMap<u32, Placement>,
+    top: &BTreeMap<u32, Placement>,
+    below: &BTreeMap<u32, Placement>,
     m: &[(u32, u32, u32)],
-) -> HashMap<u32, Placement> {
-    let height = |p: &HashMap<u32, Placement>, id: u32| {
+) -> BTreeMap<u32, Placement> {
+    let height = |p: &BTreeMap<u32, Placement>, id: u32| {
         let (_, w, h) = m.iter().find(|x| x.0 == id).copied().unwrap();
         p[&id].width * h as f32 / w as f32
     };
     let tallest =
-        |p: &HashMap<u32, Placement>| p.keys().map(|id| height(p, *id)).fold(0.0f32, f32::max);
+        |p: &BTreeMap<u32, Placement>| p.keys().map(|id| height(p, *id)).fold(0.0f32, f32::max);
     let lift = (tallest(top) + tallest(below)) / 2.0 + 0.05;
     let mut out = top.clone();
     for id in top.keys() {
@@ -976,7 +989,7 @@ fn a_new_monitor_joins_a_row() {
         with.insert(
             104,
             place_new(
-                &p,
+                (&p, &|_| None),
                 &m[..5],
                 (m[5].1, m[5].2),
                 center,
@@ -1014,7 +1027,7 @@ fn with_a_full_row_new_monitors_share_one_row_over_it() {
     assert_eq!(rows.len(), 2, "{rows:?}");
     for n in [4, 5] {
         let at = place_new(
-            &p,
+            (&p, &|_| None),
             &m[..n],
             (m[n].1, m[n].2),
             center,
@@ -1031,19 +1044,15 @@ fn with_a_full_row_new_monitors_share_one_row_over_it() {
     assert_eq!(row_of(&rows, 104), row_of(&rows, 105), "{rows:?}");
 }
 
-/// A small seeded generator, so a failing case comes back the same.
-struct Rng(u64);
+use crate::test_rng::Rng;
 
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        self.0 >> 33
-    }
-
+/// What these tests draw.
+trait Float {
     /// `lo..hi`.
+    fn float(&mut self, lo: f32, hi: f32) -> f32;
+}
+
+impl Float for Rng {
     fn float(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * (self.next() as f32 / (1u64 << 31) as f32)
     }
@@ -1052,11 +1061,11 @@ impl Rng {
 /// `placements` with monitor `id` turned `right` radians around the eye (to the
 /// right when positive) and moved `up` metres.
 fn moved(
-    placements: &HashMap<u32, Placement>,
+    placements: &BTreeMap<u32, Placement>,
     id: u32,
     right: f32,
     up: f32,
-) -> HashMap<u32, Placement> {
+) -> BTreeMap<u32, Placement> {
     let turn = Quat::from_rotation_y(-right);
     let mut out = placements.clone();
     let p = out.get_mut(&id).unwrap();
@@ -1076,7 +1085,7 @@ fn a_portrait_between_two_stays_in_their_row_while_they_move() {
     let three = [(0, 2560, 1440), (1, 1440, 2560), (2, 2560, 1440)];
     let start = arrange(Preset::Arc, &three, Some(1), None, None);
     let mut rng = Rng(0x0f11);
-    let mut at: HashMap<u32, (f32, f32)> = HashMap::new();
+    let mut at: BTreeMap<u32, (f32, f32)> = BTreeMap::new();
     let mut sent: Option<Desktop<u32>> = None;
     let mut flips = 0;
     for drag in 0..60 {
@@ -1100,7 +1109,7 @@ fn a_portrait_between_two_stays_in_their_row_while_they_move() {
                 center,
                 tilt(Preset::Arc),
                 Some(1),
-                sent.as_ref(),
+                Desktop::rows_of(sent.as_ref()),
             );
             assert_eq!(desktop.rows, vec![vec![0, 1, 2]], "drag {drag} frame {f}");
             if sent.as_ref().is_some_and(|s| s.rows != desktop.rows) {
@@ -1125,10 +1134,10 @@ fn a_portrait_between_two_stays_in_their_row_while_they_move() {
 
 /// `placements` turned by `turn` about the eye at `eye`.
 fn turned_about(
-    placements: &HashMap<u32, Placement>,
+    placements: &BTreeMap<u32, Placement>,
     eye: Vec3,
     turn: Quat,
-) -> HashMap<u32, Placement> {
+) -> BTreeMap<u32, Placement> {
     placements
         .iter()
         .map(|(id, p)| {
@@ -1166,7 +1175,7 @@ fn line_up_keeps_a_row_tilted_back() {
                 p.position += eye;
                 (id, p)
             })
-            .collect::<HashMap<u32, Placement>>()
+            .collect::<BTreeMap<u32, Placement>>()
         };
         for back in [10.0f32, 20.0, 35.0] {
             let yaw = Quat::from_rotation_y(center.1);
@@ -1212,7 +1221,7 @@ fn line_up_keeps_a_row_tilted_back() {
                     "{back}°: seam {a}-{b}"
                 );
             }
-            let desktop = Desktop::of(&out, &m, center, tilt(Preset::Arc), Some(1), None);
+            let desktop = Desktop::of(&out, &m, center, tilt(Preset::Arc), Some(1), &[]);
             assert_eq!(desktop.rows, vec![vec![0, 1, 2]], "{back}°");
             rows_on_a_line(&desktop);
             same_on_the_pc(&desktop, &m, Some(1));
@@ -1250,7 +1259,7 @@ fn line_up_keeps_a_symmetric_pair_symmetric() {
         a.position = plane * a.position + Vec3::new(0.0, 0.03, 0.0);
         a.rotation = (Quat::from_rotation_z(0.04) * plane * a.rotation).normalize();
         a.position += plane * Vec3::new(-0.02, 0.0, 0.01);
-        let placements = HashMap::from([(0, a), (1, mirrored(&a, at))]);
+        let placements = BTreeMap::from([(0, a), (1, mirrored(&a, at))]);
         let out = line_up(
             &placements,
             &two,
@@ -1306,11 +1315,11 @@ fn the_desktop_memo_follows_the_arrangement() {
     let three = [(0, 2560, 1440), (1, 1440, 2560), (2, 2560, 1440)];
     let memo = DesktopMemo::default();
     let mut p = arrange(Preset::Arc, &three, Some(1), None, None);
-    let of = |p: &HashMap<u32, Placement>| {
-        Desktop::of(p, &three, center, tilt(Preset::Arc), Some(1), None)
+    let of = |p: &BTreeMap<u32, Placement>| {
+        Desktop::of(p, &three, center, tilt(Preset::Arc), Some(1), &[])
     };
     let get =
-        |p: &HashMap<u32, Placement>| memo.get(p, &three, center, tilt(Preset::Arc), Some(1), None);
+        |p: &BTreeMap<u32, Placement>| memo.get(p, &three, center, tilt(Preset::Arc), Some(1), &[]);
     assert_eq!(get(&p), of(&p));
     assert_eq!(get(&p), of(&p));
     p.get_mut(&2).unwrap().position += Vec3::new(0.0, 0.3, 0.0);
@@ -1353,7 +1362,7 @@ fn modes<K: Copy>(m: &[(K, u32, u32)]) -> Vec<(K, prostir_proto::state::Mode)> {
 fn cinema_view_keeps_the_desk_arrangement() {
     let mut desk = Desk::default();
     let two = [(0, 2560, 1440), (1, 1920, 1080)];
-    let sizes = HashMap::from([(0, (2560, 1440)), (1, (1920, 1080))]);
+    let sizes = BTreeMap::from([(0, (2560, 1440)), (1, (1920, 1080))]);
     let center = (Vec3::ZERO, 0.0);
     let sizes = keyed(sizes);
     let mut arranged = arrange(Preset::Arc, &two, Some(0), None, None);
@@ -1362,12 +1371,14 @@ fn cinema_view_keeps_the_desk_arrangement() {
         keyed(arranged.clone()),
         &sizes,
         (center, RADIUS, 0.0),
+        &BTreeMap::new(),
         false
     ));
     assert!(!desk.keep(
         keyed(cinema(&two, None)),
         &sizes,
         (center, RADIUS, 0.0),
+        &BTreeMap::new(),
         true
     ));
     for kept in [desk.arrangement(), reread(&desk).arrangement()] {
@@ -1385,7 +1396,7 @@ fn cinema_view_keeps_the_desk_arrangement() {
 #[test]
 fn cinema_in_one_pass_needs_no_file() {
     let two = [(0, 2560, 1440), (1, 1920, 1080)];
-    let sizes = keyed(HashMap::from([(0, (2560, 1440)), (1, (1920, 1080))]));
+    let sizes = keyed(BTreeMap::from([(0, (2560, 1440)), (1, (1920, 1080))]));
     let center = (Vec3::ZERO, 0.0);
     // Started with an older desk on disk.
     let mut desk = reread(&{
@@ -1394,6 +1405,7 @@ fn cinema_in_one_pass_needs_no_file() {
             keyed(arrange(Preset::Wall, &two, Some(0), None, None)),
             &sizes,
             (center, RADIUS, 0.0),
+            &BTreeMap::new(),
             false,
         );
         was
@@ -1401,13 +1413,25 @@ fn cinema_in_one_pass_needs_no_file() {
     let mut at_desk = arrange(Preset::Arc, &two, Some(0), None, None);
     at_desk.get_mut(&0).unwrap().position += Vec3::new(-0.2, 0.1, 0.0);
     // Cinema on: the desk is kept first (`World::set_cinema`).
-    assert!(desk.keep(keyed(at_desk.clone()), &sizes, (center, RADIUS, 0.0), false));
+    assert!(desk.keep(
+        keyed(at_desk.clone()),
+        &sizes,
+        (center, RADIUS, 0.0),
+        &BTreeMap::new(),
+        false
+    ));
     // The cinema view, moved by hand, kept as cinema is not.
     let mut view = keyed(cinema(&two, None));
     for p in view.values_mut() {
         p.position += Vec3::new(0.3, 0.0, -0.4);
     }
-    assert!(!desk.keep(view.clone(), &sizes, (center, RADIUS, 0.0), true));
+    assert!(!desk.keep(
+        view.clone(),
+        &sizes,
+        (center, RADIUS, 0.0),
+        &BTreeMap::new(),
+        true
+    ));
     // Saved as a profile while in cinema.
     let monitors = modes(&[(k(0), 2560, 1440), (k(1), 1920, 1080)]);
     let live = Arrangement {
@@ -1416,6 +1440,7 @@ fn cinema_in_one_pass_needs_no_file() {
         center: Some(center),
         radius: Some(RADIUS),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let profile = crate::profiles::Profile::of(
         &monitors,
@@ -1446,13 +1471,19 @@ fn desk_keeps_sizes_and_center() {
     let mut desk = Desk::default();
     let two = [(0, 2560, 1440), (1, 1440, 2560)];
     let arranged = arrange(Preset::Arc, &two, Some(0), None, None);
-    let sizes = keyed(HashMap::from([
+    let sizes = keyed(BTreeMap::from([
         (0, (2560, 1440)),
         (1, (1440, 2560)),
         (7, (800, 600)),
     ]));
     let center = (Vec3::new(0.1, 0.0, -0.2), 0.7);
-    desk.keep(keyed(arranged), &sizes, (center, RADIUS, 0.0), false);
+    desk.keep(
+        keyed(arranged),
+        &sizes,
+        (center, RADIUS, 0.0),
+        &BTreeMap::new(),
+        false,
+    );
     let reread = reread(&desk);
     for saved in [desk.arrangement(), reread.arrangement()] {
         assert_eq!(saved.sizes.len(), 2);
@@ -1479,9 +1510,9 @@ fn desk_keeps_sizes_and_center() {
 /// The numbers of a map from the smallest up, each once.
 #[test]
 fn ascending_numbers() {
-    let map = HashMap::from([(9, ()), (0, ()), (4, ()), (u32::MAX, ()), (2, ())]);
+    let map = BTreeMap::from([(9, ()), (0, ()), (4, ()), (u32::MAX, ()), (2, ())]);
     assert_eq!(ascending(&map).collect::<Vec<_>>(), [0, 2, 4, 9, u32::MAX]);
-    assert_eq!(ascending(&HashMap::<u32, ()>::new()).count(), 0);
+    assert_eq!(ascending(&BTreeMap::<u32, ()>::new()).count(), 0);
 }
 
 /// Where the keyboard window lies comes back as saved.
@@ -1672,8 +1703,9 @@ fn two_pcs_with_a_display_of_one_number() {
     let mut desk = Desk::default();
     desk.keep(
         [(a3, p(-0.5)), (b3, p(0.5))],
-        &HashMap::new(),
+        &BTreeMap::new(),
         ((Vec3::ZERO, 0.0), RADIUS, 0.0),
+        &BTreeMap::new(),
         false,
     );
     let back = reread(&desk);
@@ -1688,7 +1720,7 @@ fn two_pcs_with_a_display_of_one_number() {
         (Vec3::ZERO, 0.0),
         tilt(Preset::Arc),
         Some(a3),
-        None,
+        &[],
     );
     assert_eq!(desktop.rows, vec![vec![a3, b3]]);
     let to = |pc: PcId| move |k: DisplayKey| (k.pc == pc).then_some(k.id);
@@ -1716,8 +1748,8 @@ fn any_desk_kept_reads_back() {
     };
     for case in 0..300 {
         let n = rng.next() % 20;
-        let mut places = HashMap::new();
-        let mut sizes = HashMap::new();
+        let mut places = BTreeMap::new();
+        let mut sizes = BTreeMap::new();
         for _ in 0..n {
             let key = DisplayKey::new(
                 PcId([(rng.next() % 3) as u8; 8]),
@@ -1736,7 +1768,13 @@ fn any_desk_kept_reads_back() {
         }
         let mut desk = Desk::default();
         let center = (Vec3::new(float(&mut rng), 1.0, 0.0), float(&mut rng));
-        desk.keep(places, &sizes, (center, float(&mut rng), 0.0), false);
+        desk.keep(
+            places,
+            &sizes,
+            (center, float(&mut rng), 0.0),
+            &BTreeMap::new(),
+            false,
+        );
         let mut text = String::new();
         desk.write_text(&mut text);
         let (back, skipped) = Desk::parse(&text).unwrap();
@@ -1778,7 +1816,7 @@ fn facing_yaw_of_an_arrangement() {
     );
     let yaw = 0.8f32;
     let turn = Quat::from_rotation_y(yaw);
-    let turned: HashMap<u32, Placement> = row
+    let turned: BTreeMap<u32, Placement> = row
         .iter()
         .map(|(id, p)| {
             (
@@ -1797,10 +1835,10 @@ fn facing_yaw_of_an_arrangement() {
 
 /// `p` with every monitor carried from `from` to `to` (see [`carried`]).
 fn carried_all(
-    p: &HashMap<u32, Placement>,
+    p: &BTreeMap<u32, Placement>,
     from: (Vec3, f32),
     to: (Vec3, f32),
-) -> HashMap<u32, Placement> {
+) -> BTreeMap<u32, Placement> {
     p.iter().map(|(k, q)| (*k, carried(q, from, to))).collect()
 }
 
@@ -1809,9 +1847,9 @@ fn carried_all(
 /// (metres): 0 when the user sees the one arrangement from the one eye as the other
 /// from the other.
 fn seen_apart(
-    a: &HashMap<u32, Placement>,
+    a: &BTreeMap<u32, Placement>,
     ca: (Vec3, f32),
-    b: &HashMap<u32, Placement>,
+    b: &BTreeMap<u32, Placement>,
     cb: (Vec3, f32),
     m: &[(u32, u32, u32)],
 ) -> f32 {
@@ -1836,12 +1874,12 @@ fn seen_apart(
 /// `center` so the primary monitor is straight ahead of a head at `head` looking
 /// along `yaw`, and carried to it; the new center.
 fn in_front(
-    p: &HashMap<u32, Placement>,
+    p: &BTreeMap<u32, Placement>,
     m: &[(u32, u32, u32)],
     primary: Option<u32>,
     center: (Vec3, f32),
     head: (Vec3, f32),
-) -> (HashMap<u32, Placement>, (Vec3, f32)) {
+) -> (BTreeMap<u32, Placement>, (Vec3, f32)) {
     let ids: Vec<u32> = m.iter().map(|x| x.0).collect();
     let ahead = ahead(p, &ids, primary, center.0).unwrap_or(center.1);
     (carried_all(p, (center.0, ahead), head), head)
@@ -1850,7 +1888,7 @@ fn in_front(
 /// `id` let go by the magnet over (`up` 1) or under (-1) `under`, its middle `along`
 /// metres to the right of `under`'s, a hand's 3 cm off: glued edge to edge.
 fn glued(
-    p: &mut HashMap<u32, Placement>,
+    p: &mut BTreeMap<u32, Placement>,
     m: &[(u32, u32, u32)],
     id: u32,
     under: u32,
@@ -1876,7 +1914,7 @@ fn glued(
     );
     let s = stick(
         p,
-        (m, None),
+        (m, &|_| None),
         (Vec3::ZERO, 0.0),
         id,
         &mut StickScratch::default(),
@@ -1894,17 +1932,17 @@ fn glued(
 /// same rows, and every monitor within a few pixels of the same spot (the eye carried
 /// along leaves the last bits of the floats).
 fn same_desktop(
-    a: &HashMap<u32, Placement>,
+    a: &BTreeMap<u32, Placement>,
     ca: (Vec3, f32),
-    b: &HashMap<u32, Placement>,
+    b: &BTreeMap<u32, Placement>,
     cb: (Vec3, f32),
     m: &[(u32, u32, u32)],
     primary: Option<u32>,
     what: &str,
 ) -> Desktop<u32> {
     let (da, db) = (
-        Desktop::of(a, m, ca, tilt(Preset::Arc), primary, None),
-        Desktop::of(b, m, cb, tilt(Preset::Arc), primary, None),
+        Desktop::of(a, m, ca, tilt(Preset::Arc), primary, &[]),
+        Desktop::of(b, m, cb, tilt(Preset::Arc), primary, &[]),
     );
     assert_eq!(da.rows, db.rows, "{what}: rows");
     for s in &da.plan {
@@ -1923,7 +1961,7 @@ fn same_desktop(
 }
 
 /// Where each monitor stands.
-type Placements = HashMap<u32, Placement>;
+type Placements = BTreeMap<u32, Placement>;
 
 /// The owner's monitors of 2026-11-21: 1440x2560 | 2560x1440 primary | 2560x1440 |
 /// 1440x2560 by the preset, and the 3840x2160 let go by the magnet over the seam of
@@ -1947,16 +1985,17 @@ fn owners_stack() -> (Vec<(u32, u32, u32)>, Placements) {
 fn saved_profile(
     m: &[(u32, u32, u32)],
     primary: Option<u32>,
-    placements: &HashMap<u32, Placement>,
+    placements: &BTreeMap<u32, Placement>,
     center: (Vec3, f32),
     rows: &[Vec<u32>],
 ) -> crate::profiles::Profile {
     let live = Arrangement {
         placements: placements.clone(),
-        sizes: HashMap::new(),
+        sizes: BTreeMap::new(),
         center: Some(center),
         radius: Some(RADIUS),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let profile = crate::profiles::Profile::of(&modes(m), primary, Vec::new(), &live, None, rows);
     let all = vec![profile];
@@ -1970,7 +2009,7 @@ fn switched_to(
     profile: &crate::profiles::Profile,
     m: &[(u32, u32, u32)],
     now: (Vec3, f32),
-) -> (HashMap<u32, Placement>, Option<Desktop<u32>>) {
+) -> (BTreeMap<u32, Placement>, Option<Desktop<u32>>) {
     let made: Vec<(u32, Placement)> = m
         .iter()
         .map(|x| x.0)
@@ -2056,7 +2095,7 @@ fn a_profile_switched_to_lines_up_and_turns_as_it_did_before() {
                 );
             }
         }
-        let check = |p: &HashMap<u32, Placement>, at: (Vec3, f32), what: &str| {
+        let check = |p: &BTreeMap<u32, Placement>, at: (Vec3, f32), what: &str| {
             let off = seen_apart(p, at, &kept, saved_at, m);
             assert!(off < 2e-3, "{name}, {what}: {off} m from how it was");
             same_desktop(
@@ -2079,18 +2118,34 @@ fn a_profile_switched_to_lines_up_and_turns_as_it_did_before() {
             );
             check(&back, now, "switched to");
             // Then "Line up".
-            let rows = Desktop::of(&back, m, now, tilt(Preset::Arc), primary, sent.as_ref()).rows;
+            let rows = Desktop::of(
+                &back,
+                m,
+                now,
+                tilt(Preset::Arc),
+                primary,
+                Desktop::rows_of(sent.as_ref()),
+            )
+            .rows;
             let lined = line_up(&back, m, now, tilt(Preset::Arc), primary, &rows, None);
             check(&lined, now, "switched to, lined up");
             // Then "In front", and "Line up" after it.
             let (front, at) = in_front(&back, m, primary, now, head(now));
             check(&front, at, "switched to, in front");
-            let rows = Desktop::of(&front, m, at, tilt(Preset::Arc), primary, sent.as_ref()).rows;
+            let rows = Desktop::of(
+                &front,
+                m,
+                at,
+                tilt(Preset::Arc),
+                primary,
+                Desktop::rows_of(sent.as_ref()),
+            )
+            .rows;
             let lined = line_up(&front, m, at, tilt(Preset::Arc), primary, &rows, None);
             check(&lined, at, "switched to, in front, lined up");
             // The other order: "In front" and "Line up" first, saved, and back.
             let (front, at) = in_front(&kept, m, primary, saved_at, head(now));
-            let rows = Desktop::of(&front, m, at, tilt(Preset::Arc), primary, None).rows;
+            let rows = Desktop::of(&front, m, at, tilt(Preset::Arc), primary, &[]).rows;
             let lined = line_up(&front, m, at, tilt(Preset::Arc), primary, &rows, None);
             let again = saved_profile(m, primary, &lined, at, &rows);
             let (back, _) = switched_to(&again, m, later);
@@ -2108,18 +2163,20 @@ fn in_cinema_a_profile_keeps_the_desk_saved_before_it() {
     let desk_center = (Vec3::new(0.1, 1.2, 0.3), 0.5);
     let desk = Arrangement {
         placements: at_desk.clone(),
-        sizes: HashMap::new(),
+        sizes: BTreeMap::new(),
         center: Some(desk_center),
         radius: Some(1.3),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let view = cinema(&three, None);
-    let live = |placements: &HashMap<u32, Placement>| Arrangement {
+    let live = |placements: &BTreeMap<u32, Placement>| Arrangement {
         placements: placements.clone(),
-        sizes: HashMap::new(),
+        sizes: BTreeMap::new(),
         center: Some((Vec3::ZERO, 0.0)),
         radius: Some(RADIUS),
         tilt: 0.0,
+        bends: BTreeMap::new(),
     };
     let rows = vec![vec![0, 1, 2]];
     let m = modes(&three);
@@ -2170,14 +2227,15 @@ fn a_profile_laid_out_lying_down_is_seen_lying_down() {
         saved_at,
     );
     kept.get_mut(&2).unwrap().position += Vec3::new(0.05, 0.08, 0.0);
-    let then = Desktop::of(&kept, &m, saved_at, lying, Some(1), None);
+    let then = Desktop::of(&kept, &m, saved_at, lying, Some(1), &[]);
     let lined_then = line_up(&kept, &m, saved_at, lying, Some(1), &then.rows, None);
     let live = Arrangement {
         placements: kept.clone(),
-        sizes: HashMap::new(),
+        sizes: BTreeMap::new(),
         center: Some(saved_at),
         radius: Some(RADIUS),
         tilt: lying,
+        bends: BTreeMap::new(),
     };
     let profile =
         crate::profiles::Profile::of(&modes(&m), Some(1), Vec::new(), &live, None, &then.rows);
@@ -2186,7 +2244,14 @@ fn a_profile_laid_out_lying_down_is_seen_lying_down() {
     assert_eq!(saved.tilt, lying);
     // Switched to elsewhere: the tilt the scene takes is the profile's.
     let (back, sent) = switched_to(&profile, &m, later);
-    let now = Desktop::of(&back, &m, later, saved.tilt, Some(1), sent.as_ref());
+    let now = Desktop::of(
+        &back,
+        &m,
+        later,
+        saved.tilt,
+        Some(1),
+        Desktop::rows_of(sent.as_ref()),
+    );
     assert_eq!(now.rows, then.rows);
     for s in &then.plan {
         let t = now.plan.iter().find(|t| t.id == s.id).unwrap();
@@ -2204,7 +2269,7 @@ fn a_profile_laid_out_lying_down_is_seen_lying_down() {
     }
     // Seen upright (the preset's frame), the same arrangement makes another desktop:
     // the tilt is what keeps it.
-    let upright = Desktop::of(&back, &m, later, 0.0, Some(1), None);
+    let upright = Desktop::of(&back, &m, later, 0.0, Some(1), &[]);
     assert_ne!(upright.plan, now.plan);
 }
 
@@ -2246,7 +2311,7 @@ fn a_profile_switched_to_keeps_its_own_rows() {
             width: w,
         },
     );
-    let fresh = Desktop::of(&p, &owner, center, tilt(Preset::Arc), Some(1), None);
+    let fresh = Desktop::of(&p, &owner, center, tilt(Preset::Arc), Some(1), &[]);
     assert_eq!(fresh.rows, vec![vec![6], vec![2, 1, 3, 4]]);
     // The rows sent for the profile before, where 6 was the portrait's neighbour.
     let before = Desktop::history(vec![vec![2, 1, 3, 6, 4]]);
@@ -2256,7 +2321,7 @@ fn a_profile_switched_to_keeps_its_own_rows() {
         center,
         tilt(Preset::Arc),
         Some(1),
-        before.as_ref(),
+        Desktop::rows_of(before.as_ref()),
     );
     assert_ne!(stale.rows, fresh.rows, "the history of another arrangement");
     // Saved with its rows, switched to: its rows.
@@ -2268,7 +2333,7 @@ fn a_profile_switched_to_keeps_its_own_rows() {
         center,
         tilt(Preset::Arc),
         Some(1),
-        sent.as_ref(),
+        Desktop::rows_of(sent.as_ref()),
     );
     assert_eq!(own.rows, fresh.rows);
     assert_eq!(own.plan, fresh.plan, "the plan made afresh");
@@ -2278,7 +2343,7 @@ fn a_profile_switched_to_keeps_its_own_rows() {
     let (back, sent) = switched_to(&without, &owner, center);
     assert!(sent.is_none());
     assert_eq!(
-        Desktop::of(&back, &owner, center, tilt(Preset::Arc), Some(1), None).rows,
+        Desktop::of(&back, &owner, center, tilt(Preset::Arc), Some(1), &[]).rows,
         fresh.rows
     );
 }
@@ -2334,7 +2399,7 @@ fn line_up_keeps_a_monitor_glued_over_two_glued() {
     let mut glued_upright = upright.clone();
     let s = stick(
         &glued_upright,
-        (&owner, None),
+        (&owner, &|_| None),
         (Vec3::ZERO, 0.0),
         6,
         &mut StickScratch::default(),
@@ -2343,7 +2408,7 @@ fn line_up_keeps_a_monitor_glued_over_two_glued() {
     assert!(!s.across);
     glued_upright.insert(6, s.placement);
     let lined = |p: &Placements| {
-        let rows = Desktop::of(p, &owner, center, tilt(Preset::Arc), Some(1), None).rows;
+        let rows = Desktop::of(p, &owner, center, tilt(Preset::Arc), Some(1), &[]).rows;
         assert_eq!(rows, vec![vec![6], vec![2, 1, 3, 4]]);
         line_up(p, &owner, center, tilt(Preset::Arc), Some(1), &rows, None)
     };
@@ -2460,7 +2525,7 @@ fn the_same_arrangement_gives_the_same_order() {
     let laid = arrange(Preset::Arc, &three, Some(1), None, None);
     let yaw = facing_yaw(&laid, Vec3::new(0.1, 0.0, 0.2)).unwrap();
     for _ in 0..20 {
-        let again: HashMap<u32, Placement> = laid.iter().map(|(k, p)| (*k, *p)).collect();
+        let again: BTreeMap<u32, Placement> = laid.iter().map(|(k, p)| (*k, *p)).collect();
         let other = facing_yaw(&again, Vec3::new(0.1, 0.0, 0.2)).unwrap();
         assert_eq!(other.to_bits(), yaw.to_bits());
     }
@@ -2517,7 +2582,7 @@ fn the_draw_order_holds_for_monitors_at_one_distance() {
 fn a_long_follow_leaves_a_glued_seam_glued() {
     let origin = (Vec3::ZERO, 0.0);
     let (owner, by_hand) = owners_stack();
-    let rows = Desktop::of(&by_hand, &owner, origin, tilt(Preset::Arc), Some(1), None).rows;
+    let rows = Desktop::of(&by_hand, &owner, origin, tilt(Preset::Arc), Some(1), &[]).rows;
     let kept = line_up(
         &by_hand,
         &owner,
@@ -2575,7 +2640,7 @@ fn a_monitor_grown_pushes_past_the_pcs_displays() {
     let radius = 1.1;
     let widths = [(1u32, 1.25f32), (101, 0.9375), (102, 0.9375), (3, 1.25)];
     let mut yaw = -1.2f32;
-    let mut placements = HashMap::new();
+    let mut placements = BTreeMap::new();
     for &(id, w) in &widths {
         let half = m::asin(w / 2.0 / radius);
         placements.insert(id, circle::on_cylinder(yaw + half, -0.08, w, radius));
@@ -2597,7 +2662,7 @@ fn a_monitor_grown_pushes_past_the_pcs_displays() {
         false,
         &[101, 102],
         1,
-        None,
+        &|_| None,
     );
     let frame = frame(center, 0.0);
     let all = placed(&placements, &monitors);
@@ -2610,7 +2675,7 @@ fn a_monitor_grown_pushes_past_the_pcs_displays() {
 }
 
 /// Whether two of `m` placed in `p` go through each other in the room.
-fn cut_through(p: &HashMap<u32, Placement>, m: &[(u32, u32, u32)]) -> bool {
+fn cut_through(p: &BTreeMap<u32, Placement>, m: &[(u32, u32, u32)]) -> bool {
     let all = placed(p, m);
     all.iter().enumerate().any(|(i, a)| {
         all[i + 1..].iter().any(|b| {
@@ -2650,7 +2715,7 @@ fn a_wide_monitor_goes_into_the_row_in_view() {
         let rows = desktop_of(&p, &all, preset, Some(0)).rows;
         let radius = preset_radius(preset, &m, Some(0));
         let (at, push) = place_in_view(
-            &p,
+            (&p, &|_| None),
             &all,
             (wide.1, wide.2),
             center,
@@ -2666,9 +2731,11 @@ fn a_wide_monitor_goes_into_the_row_in_view() {
         all.push(wide);
         if push {
             let group: Vec<u32> = mirror.iter().map(|l| l.0).collect();
-            make_room(&mut p, &all, (center, 0.0), false, &group, wide.0, None);
+            make_room(&mut p, &all, (center, 0.0), false, &group, wide.0, &|_| {
+                None
+            });
         }
-        let seen = |p: &HashMap<u32, Placement>, what: &str| {
+        let seen = |p: &BTreeMap<u32, Placement>, what: &str| {
             assert!(
                 !cut_through(p, &all),
                 "{case}, {what}: nothing goes through"
@@ -2729,9 +2796,9 @@ fn a_point_against_a_monitor() {
         rotation: facing(at, head),
         width: 1.0,
     };
-    for curve in [None, Some(1.0)] {
-        // A curve's middle is behind the chord's.
-        let sag = curve.map_or(0.0, |r: f32| r - (r * r - 0.25).sqrt());
+    for curve in [None, Some(Bend::Radius(1.0))] {
+        // A curve's middle is where it is placed, as a flat one's.
+        let sag = 0.0;
         let a = against(&p, 0.6, curve, at + Vec3::new(0.0, 0.1, 0.05)).expect("over it");
         assert!((a.z - 0.05 - sag).abs() < 1e-3, "{}", a.z);
         assert!((a.local.y - 0.1).abs() < 1e-3);

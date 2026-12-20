@@ -64,7 +64,7 @@ fn wire_error(e: &io::Error) -> Option<&WireError> {
 
 /// Reading failed with exactly `expected`.
 #[track_caller]
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "called with a fresh error each time"
 )]
@@ -129,6 +129,7 @@ pub(crate) fn pc_state() -> PcState {
                 },
             ],
             primary: Some(DisplayId(3)),
+            arranged: 2,
         }),
         info: Some(PcInfo {
             name: "desk".into(),
@@ -384,8 +385,14 @@ pub(crate) fn host_samples() -> Vec<HostMsg> {
         HostMsg::FindSecret { secret: [7; 32] },
         HostMsg::PairingRequired,
         HostMsg::PairMsg { msg: [4; 33] },
-        HostMsg::PairResult { tag: Some([1; 32]) },
-        HostMsg::PairResult { tag: None },
+        HostMsg::PairResult {
+            tag: Some([1; 32]),
+            reason: 0,
+        },
+        HostMsg::PairResult {
+            tag: None,
+            reason: 2,
+        },
         HostMsg::Ping { seq: 7 },
         HostMsg::Pong { seq: u32::MAX },
         HostMsg::Goodbye { reason: 3 },
@@ -487,6 +494,7 @@ pub(crate) fn client_samples() -> Vec<ClientMsg> {
         },
         ClientMsg::UpEnd { up: 0 },
         ClientMsg::Arrange {
+            seq: 7,
             rows: vec![
                 Row {
                     entries: vec![Placed {
@@ -657,6 +665,18 @@ fn media_by_hand_matches_the_declared_fields() {
     );
 }
 
+/// A keyframe of three bytes (`a_frames_flags_skip_unknown_bits`).
+#[rustfmt::skip]
+const KEYFRAME: [u8; 29] = [
+    25, 24, 0, 0, 0, // tag, length
+    1, 0, 0, 0,      // id
+    2, 0, 0, 0,      // generation
+    3, 0, 0, 0,      // seq
+    1,               // flags: a keyframe
+    4, 0, 0, 0, 0, 0, 0, 0, // pts_us
+    0, 0, 1,         // data
+];
+
 /// A frame's byte after its number is a byte of flags: bit 0 makes it a keyframe, the
 /// others a reader skips. A keyframe's bytes are those it had as a boolean.
 #[test]
@@ -669,22 +689,12 @@ fn a_frames_flags_skip_unknown_bits() {
         pts_us: 4,
         data: vec![0, 0, 1],
     };
-    #[rustfmt::skip]
-    let key_bytes = [
-        25, 24, 0, 0, 0, // tag, length
-        1, 0, 0, 0,      // id
-        2, 0, 0, 0,      // generation
-        3, 0, 0, 0,      // seq
-        1,               // flags: a keyframe
-        4, 0, 0, 0, 0, 0, 0, 0, // pts_us
-        0, 0, 1,         // data
-    ];
-    assert_eq!(host_bytes(&frame(true)), key_bytes);
-    let mut other = key_bytes;
+    assert_eq!(host_bytes(&frame(true)), KEYFRAME);
+    let mut other = KEYFRAME;
     other[17] = 0;
     assert_eq!(host_bytes(&frame(false)), other);
     for (flags, keyframe) in [(0b11, true), (0b10, false), (0xff, true), (0xfe, false)] {
-        let mut bytes = key_bytes;
+        let mut bytes = KEYFRAME;
         bytes[17] = flags;
         assert_eq!(read_host(&bytes).unwrap(), frame(keyframe), "{flags:#b}");
     }
@@ -739,6 +749,29 @@ fn sound_pieces_are_of_whole_samples_within_100_ms() {
     assert!(ClientMsg::decode(tag::UP, &payload).is_err());
 }
 
+// The messages of `the_version_handshake_is_frozen`, in the bytes of protocol 1.
+#[rustfmt::skip]
+const HELLO_1: [u8; 18] = [
+    101, 13, 0, 0, 0,
+    1, 0, 0, 0,
+    1, 0, 0, 0,
+    b'0', b'.', b'1', b'.', b'1',
+];
+/// A request to pair as protocol 1 wrote it (whether it shows the code, then its name).
+#[rustfmt::skip]
+const PAIR_BEGIN_1: [u8; 16] = [
+    109, 11, 0, 0, 0, 1,
+    b'M', b'e', b't', b'a', b' ', b'Q', b'u', b'e', b's', b't',
+];
+const WELCOME: [u8; 11] = [1, 6, 0, 0, 0, 2, 0, 0, 0, b'u', b'k'];
+#[rustfmt::skip]
+const INCOMPATIBLE: [u8; 14] = [
+    17, 9, 0, 0, 0,
+    2, 0, 0, 0,
+    b'0', b'.', b'2', b'.', b'0',
+];
+const ERROR: [u8; 11] = [6, 6, 0, 0, 0, b'U', b'p', b'd', b'a', b't', b'e'];
+
 /// The version handshake keeps the bytes of protocol 1 forever, so every version can
 /// tell the user which side to update.
 #[test]
@@ -757,24 +790,14 @@ fn the_version_handshake_is_frozen() {
         min: 1,
         app: "0.1.1".into(),
     };
-    #[rustfmt::skip]
-    let hello_bytes = [
-        101, 13, 0, 0, 0,
-        1, 0, 0, 0,
-        1, 0, 0, 0,
-        b'0', b'.', b'1', b'.', b'1',
-    ];
-    assert_eq!(client_bytes(&hello), hello_bytes);
-    assert_eq!(read_client(&hello_bytes).unwrap(), hello);
+    assert_eq!(client_bytes(&hello), HELLO_1);
+    assert_eq!(read_client(&HELLO_1).unwrap(), hello);
     assert_eq!(
-        ClientMsg::read_first(&mut hello_bytes.as_slice()).unwrap(),
+        ClientMsg::read_first(&mut HELLO_1.as_slice()).unwrap(),
         Some(hello)
     );
-    // What a headset from before protocol 2 may send first: a request to pair, as
-    // protocol 1 wrote it (whether it shows the code, then its name).
-    let mut old_pairing = vec![109, 11, 0, 0, 0, 1];
-    old_pairing.extend_from_slice(b"Meta Quest");
-    let mut r = old_pairing.as_slice();
+    // What a headset from before protocol 2 may send first: a request to pair.
+    let mut r = PAIR_BEGIN_1.as_slice();
     assert_eq!(ClientMsg::read_first(&mut r).unwrap(), None);
     assert!(r.is_empty(), "skipped whole");
 
@@ -782,29 +805,21 @@ fn the_version_handshake_is_frozen() {
         version: 2,
         language: "uk".into(),
     };
-    let welcome_bytes = [1, 6, 0, 0, 0, 2, 0, 0, 0, b'u', b'k'];
-    assert_eq!(host_bytes(&welcome), welcome_bytes);
-    assert_eq!(read_host(&welcome_bytes).unwrap(), welcome);
+    assert_eq!(host_bytes(&welcome), WELCOME);
+    assert_eq!(read_host(&WELCOME).unwrap(), welcome);
 
     let incompatible = HostMsg::Incompatible {
         protocol: 2,
         app: "0.2.0".into(),
     };
-    #[rustfmt::skip]
-    let incompatible_bytes = [
-        17, 9, 0, 0, 0,
-        2, 0, 0, 0,
-        b'0', b'.', b'2', b'.', b'0',
-    ];
-    assert_eq!(host_bytes(&incompatible), incompatible_bytes);
-    assert_eq!(read_host(&incompatible_bytes).unwrap(), incompatible);
+    assert_eq!(host_bytes(&incompatible), INCOMPATIBLE);
+    assert_eq!(read_host(&INCOMPATIBLE).unwrap(), incompatible);
 
     let error = HostMsg::Error {
         text: "Update".into(),
     };
-    let error_bytes = [6, 6, 0, 0, 0, b'U', b'p', b'd', b'a', b't', b'e'];
-    assert_eq!(host_bytes(&error), error_bytes);
-    assert_eq!(read_host(&error_bytes).unwrap(), error);
+    assert_eq!(host_bytes(&error), ERROR);
+    assert_eq!(read_host(&ERROR).unwrap(), error);
 }
 
 /// The fields a reader knows are read strictly; only what follows the last of them is
@@ -916,6 +931,33 @@ fn messages_with_a_tail_read_the_same() {
         Err(WireError::Trailing(1))
     );
     assert_eq!(HostMsg::decode(3, &[1, 0, 0, 0, 9]), Ok(ping));
+}
+
+/// `PairResult`'s reason is late: an older PC's, which ends after the tag, reads as
+/// none given, and an older headset skips it as a tail. A reason this build does not
+/// know reads as `Other`.
+#[test]
+fn a_pair_result_without_its_reason_reads_as_none_given() {
+    assert_eq!(
+        HostMsg::decode_exact(12, &[0]),
+        Ok(HostMsg::PairResult {
+            tag: None,
+            reason: 0
+        })
+    );
+    let closed = HostMsg::PairResult {
+        tag: None,
+        reason: PairRefusal::Closed.code(),
+    };
+    assert_eq!(HostMsg::decode_exact(12, &[0, 2]), Ok(closed));
+    for (code, refusal) in [
+        (0, PairRefusal::Other),
+        (1, PairRefusal::Busy),
+        (2, PairRefusal::Closed),
+        (9, PairRefusal::Other),
+    ] {
+        assert_eq!(PairRefusal::from_code(code), refusal, "{code}");
+    }
 }
 
 /// The frozen and the media messages with bytes added: their data is longer by exactly
@@ -1090,14 +1132,17 @@ fn bytes_inside_a_message_are_not_a_tail() {
         wire::Limited::put(&displays.displays, &mut payload, MAX_DISPLAYS).unwrap();
         payload.push(byte);
         displays.primary.put(&mut payload).unwrap();
+        displays.arranged.put(&mut payload).unwrap();
         read_host(&framed(20, &payload))
     };
     assert!(inserted(7).is_err());
-    // Worse: a 0 reads as no primary display, and the primary one becomes a tail. So
-    // nothing is ever put inside a message, only after its fields.
+    // Worse: a 0 reads as no primary display, the primary one (`1`, then 3 as a `u32`)
+    // as `arranged`, and the rest becomes a tail. So nothing is ever put inside a
+    // message, only after its fields.
     let misread = HostMsg::Displays {
         part: Displays {
             primary: None,
+            arranged: u32::from_le_bytes([1, 3, 0, 0]),
             ..displays.clone()
         },
     };
@@ -1128,13 +1173,14 @@ fn lists_cannot_hold_more_than_there_can_be() {
             .map(|i| display(i, DisplayKind::Virtual))
             .collect(),
         primary: None,
+        arranged: 0,
     };
     let mut payload = Vec::new();
     wire::Limited::put(&many.displays, &mut payload, usize::MAX).unwrap();
     payload.push(0);
     assert_wire(read_host(&framed(20, &payload)), too_long(max + 1, max));
-    // 100 empty rows: small on the wire, but not an arrangement.
-    let mut payload = vec![100, 0];
+    // 100 empty rows: small on the wire, but not an arrangement (after its `seq`).
+    let mut payload = vec![1, 0, 0, 0, 100, 0];
     payload.extend(std::iter::repeat_n(0, 200));
     assert_wire(read_client(&framed(160, &payload)), too_long(100, max));
     // Each row within its limit, but 34 displays in all.
@@ -1146,11 +1192,12 @@ fn lists_cannot_hold_more_than_there_can_be() {
     let row = |from: u32| Row {
         entries: (from..from + 17).map(entry).collect(),
     };
-    let mut payload = Vec::new();
+    let mut payload = vec![1, 0, 0, 0];
     wire::Limited::put(&vec![row(0), row(17)], &mut payload, max).unwrap();
     assert_wire(read_client(&framed(160, &payload)), too_long(34, max));
     // A display in two places.
     let twice = ClientMsg::Arrange {
+        seq: 1,
         rows: vec![
             Row {
                 entries: vec![entry(0), entry(1)],
@@ -1177,6 +1224,7 @@ fn a_message_over_its_limits_is_not_sent() {
                 .map(|i| display(i, DisplayKind::Virtual))
                 .collect(),
             primary: None,
+            arranged: 0,
         },
     };
     let mut out = Vec::new();
@@ -1576,7 +1624,7 @@ fn a_snapshot_is_the_parts_together() {
     let mut one_by_one = PcState::default();
     for msg in state.parts() {
         let bytes = host_bytes(&msg);
-        assert_eq!(one_by_one.apply(read_host(&bytes).unwrap()), Ok(None));
+        assert_eq!(one_by_one.apply(&read_host(&bytes).unwrap()), Ok(true));
     }
     assert_eq!(one_by_one, state);
     // Read back through the wire, whole.
@@ -1635,6 +1683,101 @@ fn open_is_the_headsets_parts_together() {
         panic!("not Open")
     };
     assert!(HeadsetState::from_open(&parts).is_err());
+}
+
+/// A part is checked and kept by reference, the message left to its reader; a
+/// message that is not a part is left whole, and a part the state refuses changes
+/// nothing.
+#[test]
+fn a_part_is_kept_from_a_reference() {
+    let full = pc_state();
+    let mut state = PcState::default();
+    for msg in full.parts() {
+        assert_eq!(state.apply(&msg), Ok(true));
+    }
+    assert_eq!(state, full);
+    let ping = HostMsg::Ping { seq: 7 };
+    assert_eq!(state.apply(&ping), Ok(false));
+    assert_eq!(state.take(ping.clone()), Ok(Some(ping)));
+    let stray = HostMsg::Focus {
+        part: Focus {
+            display: Some(DisplayId(55)),
+        },
+    };
+    assert!(state.apply(&stray).is_err());
+    assert!(state.take(stray).is_err());
+    assert_eq!(state, full);
+}
+
+/// `Focus` and `SoundFrom` are among the ids of `Displays` or none, and the host sends
+/// `Displays` first: a display named before any list is a state that cannot be true,
+/// refused the same as one the list lacks.
+#[test]
+fn a_display_is_named_only_after_the_displays() {
+    let named = |id| {
+        [
+            HostMsg::Focus {
+                part: Focus { display: Some(id) },
+            },
+            HostMsg::SoundFrom {
+                part: SoundFrom { display: Some(id) },
+            },
+        ]
+    };
+    let nothing = |display| {
+        [
+            HostMsg::Focus {
+                part: Focus { display },
+            },
+            HostMsg::SoundFrom {
+                part: SoundFrom { display },
+            },
+        ]
+    };
+    // Before any `Displays`, a display is refused and nothing changes, and none is fine.
+    let mut state = PcState::default();
+    for msg in named(DisplayId(100)) {
+        assert!(state.apply(&msg).is_err());
+        assert!(state.take(msg).is_err());
+        assert_eq!(state, PcState::default());
+    }
+    for msg in nothing(None) {
+        assert_eq!(state.apply(&msg), Ok(true));
+    }
+    // After them, the normal order: the ones they list are taken, the others not.
+    let full = pc_state();
+    let displays = HostMsg::Displays {
+        part: full.displays.clone().unwrap(),
+    };
+    assert_eq!(state.apply(&displays), Ok(true));
+    for msg in named(DisplayId(100)) {
+        assert_eq!(state.apply(&msg), Ok(true));
+    }
+    for msg in named(DisplayId(55)) {
+        assert!(state.apply(&msg).is_err());
+    }
+
+    // The same in a `Snapshot`: without `Displays`, and with them after the part.
+    let HostMsg::Snapshot { parts } = full.snapshot().unwrap() else {
+        panic!("not a snapshot")
+    };
+    assert_eq!(PcState::from_snapshot(&parts).unwrap(), full);
+    let (displays, rest): (Vec<Part>, Vec<Part>) = parts.iter().cloned().partition(|p| p.tag == 20);
+    assert_eq!(displays.len(), 1);
+    assert!(PcState::from_snapshot(&rest).is_err());
+    let mut late = rest.clone();
+    late.extend(displays);
+    assert!(rest.iter().any(|p| p.tag == 40));
+    assert!(PcState::from_snapshot(&late).is_err());
+    // A host that names no display has nothing to list.
+    let mut none = full;
+    none.displays = None;
+    none.focus = Some(Focus { display: None });
+    none.sound_from = Some(SoundFrom { display: None });
+    let HostMsg::Snapshot { parts } = none.snapshot().unwrap() else {
+        panic!("not a snapshot")
+    };
+    assert_eq!(PcState::from_snapshot(&parts).unwrap(), none);
 }
 
 /// What the other side says is checked: breaking the protocol's rules ends the
@@ -1761,6 +1904,7 @@ fn the_largest_snapshot_is_small() {
             })
             .collect(),
         primary: None,
+        arranged: u32::MAX,
     });
     state.focus = None;
     let bytes = host_bytes(&state.snapshot().unwrap());
@@ -1782,7 +1926,7 @@ fn auto_scale_is_additive() {
     assert_eq!(bytes[0], 23);
     assert_eq!(read_host(&bytes).unwrap(), part);
     let mut state = PcState::default();
-    assert_eq!(state.apply(part).unwrap(), None);
+    assert_eq!(state.take(part).unwrap(), None);
     assert!(state.scale_auto.as_ref().unwrap().has(DisplayId(9)));
     assert!(!state.scale_auto.unwrap().has(DisplayId(4)));
     for (asked, kind) in [
@@ -2457,7 +2601,7 @@ fn a_scene_is_checked() {
     two_pcs.others[1].spot.id = two_pcs.others[0].spot.id;
     assert_eq!(two_pcs.check(), Ok(()));
     let mut odd = Vec::new();
-    let changes: [fn(&mut Scene); 19] = [
+    let changes: [fn(&mut Scene); 25] = [
         |s| s.spots[0].width = 0,
         |s| s.spots[0].height = 0,
         |s| s.spots[0].distance = 0,
@@ -2477,6 +2621,13 @@ fn a_scene_is_checked() {
         |s| s.others[0].pc = 2,
         |s| s.pcs[0].pc = 0,
         |s| s.pcs[1].pc = s.pcs[0].pc,
+        // The most negative angle, whose `abs()` overflows: refused, never a panic.
+        |s| s.spots[0].yaw = i32::MIN,
+        |s| s.spots[0].pitch = i32::MIN,
+        |s| s.spots[0].turn = i32::MIN,
+        |s| s.spots[0].lean = i32::MIN,
+        |s| s.others[0].spot.yaw = i32::MIN,
+        |s| s.tilt = i32::MIN,
     ];
     for change in changes {
         let mut bad = good.clone();
@@ -2885,3 +3036,8 @@ fn a_curve_rounded_to_millimetres_is_taken() {
     }
     assert!(short > 0, "no width rounded short: the case is not tested");
 }
+
+mod frozen;
+mod invalid;
+mod seeds;
+mod total;

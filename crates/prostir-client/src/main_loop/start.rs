@@ -203,7 +203,7 @@ pub fn start<'s>(
     // A write cut short leaves its temporary file; the real one is whole.
     let persisted = persist::File::ALL.map(persist::File::name);
     for name in persisted.into_iter().chain(["identity", "paired_hosts"]) {
-        prostir_proto::secure::remove_leftovers(&data_dir.join(name));
+        prostir_files::remove_leftovers(&data_dir.join(name));
     }
     // The files are read here once; from now on the model in memory is what counts,
     // and the files' writer only writes them, off the frame. However this function
@@ -376,8 +376,8 @@ pub fn start<'s>(
         net::Config::in_dir(data_dir, external_dir.as_deref(), model),
         net_tx,
         Arc::new(platform::sound::Sound {
-            gains: gains.clone(),
-            mic: mic.clone(),
+            gains: Arc::clone(&gains),
+            mic: Arc::clone(&mic),
         }),
         // What the first `Open` says, before the core says more.
         headset_state(&settings, true, battery, volume, mic.permission(), &caps),

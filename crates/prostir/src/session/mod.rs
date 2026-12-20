@@ -27,14 +27,15 @@ use prostir_proto::{ClientMsg, HeadsetGoodbye, HostMsg, PcGoodbye};
 
 use crate::api::{self, Answers, ApiError, CtlReply, Reply};
 use crate::displays::Displays;
-use crate::events::{Event, EventSink, SessionId};
+use crate::events::{Event, EventSink, Quota, SessionId};
+use crate::input::route::{InputRoute, Places, Route};
 use crate::platform::audio::SinkVolume;
 use crate::platform::{notifications, sound_source};
-use crate::router::Router;
 use crate::screen::ScreenId;
 use crate::store::Store;
 use crate::{i18n, keep_screens, outbox, pacing, pairing, platform, publish, requests};
 
+mod arranged;
 mod handle;
 mod link;
 mod scene;
@@ -144,8 +145,6 @@ pub struct Session {
     taken_off_at: Option<Instant>,
     /// Off the head and asleep (it said `Asleep`), until it says it is worn again.
     asleep: bool,
-    /// Streams the headset needs a fresh picture of, put on again.
-    fresh: Vec<ScreenId>,
     /// The PC's volume is shared with this headset.
     shares_volume: bool,
     /// PC notifications passed to the headset, while it asks for them.
@@ -177,6 +176,19 @@ pub struct Session {
     wants_input: bool,
     /// The log said it has no right to the mouse.
     no_input_said: bool,
+    /// Where its reader hands the headset's input, and the displays as the route has
+    /// them (see `input::route`): published again whenever its rights, whether it is
+    /// worn or the displays change, before anything is let go for that.
+    route: Arc<Route>,
+    places: Arc<Places>,
+    /// Its places in the control loop's queue and the input thread's (see
+    /// `events::Quota`).
+    quota: Arc<Quota>,
+    input_quota: Arc<Quota>,
+    /// Its newest gaze and battery, waiting for the control loop (see `link::Latest`).
+    latest: Arc<link::Latest>,
+    /// Its newest `Arrange`, and the newest the desktop's layout answers.
+    arranged: arranged::Arranged<crate::worker::Mark>,
 }
 
 /// A session that said goodbye: the headset has a moment to read it and close the
@@ -239,7 +251,7 @@ impl Session {
         let via = via_name(peer.via);
         // What the headset said about itself; without it there is no session.
         let headset = HeadsetState::from_open(open).context("the headset's Open")?;
-        let configured = store.wanted().access_of(&peer.key);
+        let configured = store.access_of(&peer.key);
         let main = standing.main && configured.is_main();
         let standing = Standing {
             main,
@@ -271,9 +283,21 @@ impl Session {
             volume: shares_volume,
             mic: standing.mic,
             no_limits: standing.no_limits,
+            arranged: 0,
         })?;
         outbox.control(snapshot);
         packets.set_limits(ClientMsg::limits(true));
+        // The input goes from the reader's first message on, as the snapshot has it.
+        let places = displays.input_places();
+        let route = Arc::new(Route::new(displays.input_sender()));
+        route.publish(InputRoute {
+            places: Arc::clone(&places),
+            input: publisher.access.may(perms::INPUT),
+            worn: worn(&publisher.headset),
+        });
+        let quota = Quota::new();
+        let input_quota = Quota::with(crate::input::INPUT_IN_FLIGHT);
+        let latest = Arc::new(link::Latest::default());
         let writer = spawn_writer(outbox.clone(), sender, closer.clone(), peer.via)?;
         let ups = Arc::new(ups::Ups::new(
             publisher.access.may(perms::MIC),
@@ -285,9 +309,12 @@ impl Session {
             packets,
             link::Shared {
                 outbox: outbox.clone(),
-                router: displays.router.clone(),
                 ups: ups.clone(),
                 mic: displays.mic_tap(),
+                route: Arc::clone(&route),
+                quota: Arc::clone(&quota),
+                input_quota: Arc::clone(&input_quota),
+                latest: Arc::clone(&latest),
             },
             events.clone(),
         );
@@ -299,16 +326,19 @@ impl Session {
         }
 
         let worn = worn(&publisher.headset);
-        displays
-            .router
-            .attach(id, outbox.clone(), publisher.caps().clone(), worn);
+        // Whether the pointer goes apart from the pictures, with this headset counted:
+        // decided before it has a route, so a headset that does not draw the pointer
+        // is never told where it is.
+        displays.cursor_follow(&headsets);
+        // Until it says where it looks, every stream gets every frame.
+        displays.levels_attach(id, publisher.caps(), worn);
+        // The first headset: the report counts from now.
+        displays.reports_attach();
         // Streams too big for every headset stand failed in the first `Displays` after
-        // the snapshot, before anything of them could go.
-        displays.stop_too_big();
-        // The streams the snapshot listed may start (each starts over just below).
-        let listed = publisher.streamable().map(ScreenId::from_wire).collect();
-        displays.router.publish(id, &listed);
-        displays.headset_connected();
+        // the snapshot, before anything of them could go. The streams go to it once
+        // the control loop has its route (see `sessions::routes`), and every stream
+        // starts over for it then (`Displays::headset_connected`).
+        displays.fits_attach(id, publisher.caps());
         let mut session = Session {
             id,
             publisher,
@@ -320,7 +350,6 @@ impl Session {
             via,
             taken_off_at: (!worn).then(Instant::now),
             asleep: false,
-            fresh: Vec::new(),
             shares_volume,
             notifications: None,
             sound_source: None,
@@ -336,6 +365,12 @@ impl Session {
             ups,
             wants_input: false,
             no_input_said: false,
+            route,
+            places,
+            quota,
+            input_quota,
+            latest,
+            arranged: arranged::Arranged::default(),
         };
         // One volume for the PC's slider and the headset's buttons, where both can.
         if session.publisher.caps().has(caps::headset::VOLUME) {
@@ -349,7 +384,7 @@ impl Session {
             _ => session.take_pc_volume(),
         }
         session.headset_changed(displays);
-        session.publish(displays, store, None);
+        let _ = session.publish(displays, store, None);
         crate::usage::headset_connected(store.wanted().count);
         Ok(session)
     }
@@ -401,6 +436,12 @@ impl Session {
         self.standing.main
     }
 
+    /// It places a monitor added from the PC itself once it shows it, also before its
+    /// first `Arrange` (see `places_monitors`).
+    pub fn places_monitors(&self) -> bool {
+        places_monitors(self.standing.main, self.worn())
+    }
+
     /// The headset is connected over USB.
     pub fn by_usb(&self) -> bool {
         self.via == via_name(Via::Usb)
@@ -426,10 +467,20 @@ impl Session {
         self.taken_off_at
     }
 
-    /// The streams this headset needs a fresh picture of since the last call (it was
-    /// put on again).
-    pub fn take_fresh(&mut self) -> Vec<ScreenId> {
-        std::mem::take(&mut self.fresh)
+    /// Where what the PC makes goes for this headset, as the session stands now: its
+    /// outbox, what it decodes, whether it is on the head, and the displays it was told
+    /// of (see `sessions::routes`).
+    pub fn streams_route(&self) -> crate::router::Route {
+        crate::router::Route {
+            tx: Arc::clone(&self.outbox),
+            headset: self.publisher.caps().clone(),
+            worn: self.worn(),
+            published: self
+                .publisher
+                .streamable()
+                .map(ScreenId::from_wire)
+                .collect(),
+        }
     }
 
     /// Where the answers to commands go: they wait for the end of the control loop's
@@ -538,6 +589,7 @@ impl Session {
         self.standing = standing;
         self.ups.set_mic(standing.mic);
         self.publisher.access = access_in(self.configured, main);
+        self.publish_route();
         if main == was_main {
             return;
         }
@@ -563,10 +615,20 @@ impl Session {
     /// Its line in `settings.txt` changed (the input right given or taken at the PC):
     /// its rights from now on. Its `Access` and the PC's capabilities go out with the
     /// next pass.
+    ///
+    /// The input route has them at once: the reader's next event is checked against
+    /// them, before the control loop lets go of what the session holds.
     pub fn set_configured(&mut self, configured: Access) {
         self.configured = configured;
         self.publisher.access = access_in(configured, self.standing.main);
         self.no_input_said = false;
+        self.publish_route();
+    }
+
+    /// The newest gaze and battery its reader kept (see `Event::Latest`), to handle as
+    /// its messages.
+    pub fn take_latest(&self) -> [Option<ClientMsg>; 2] {
+        self.latest.take()
     }
 
     /// Whether it tried to use the mouse without the right since the last look.
@@ -574,12 +636,50 @@ impl Session {
         std::mem::take(&mut self.wants_input)
     }
 
+    /// Its reader refused the headset's input for want of the right (see
+    /// `Event::InputWish`): said in the log once a session, as a ray sends many a
+    /// second.
+    pub fn no_input_right(&mut self) {
+        if !std::mem::replace(&mut self.no_input_said, true) {
+            info!("the headset has no right to move the mouse");
+        }
+    }
+
+    /// The displays the headsets are shown, on the desktop, as `places` has them now
+    /// (see `Displays::input_places`): the input route has them at once.
+    pub fn set_places(&mut self, places: &Arc<Places>) {
+        if !Arc::ptr_eq(&self.places, places) {
+            self.places = Arc::clone(places);
+            self.publish_route();
+        }
+    }
+
+    /// The input route as the session stands now, for its reader's next event.
+    fn publish_route(&self) {
+        self.route.publish(InputRoute {
+            places: Arc::clone(&self.places),
+            input: self.may(perms::INPUT),
+            worn: self.worn(),
+        });
+    }
+
     /// Ends the session. With `goodbye` the headset is told why and gets a moment to
     /// read it (the [`Closing`] returned); without, the connection closes now. The
     /// other sessions go on: only this one's headset leaves the router.
-    pub fn finish(mut self, goodbye: Option<PcGoodbye>, displays: &Displays) -> Option<Closing> {
+    pub fn finish(
+        mut self,
+        goodbye: Option<PcGoodbye>,
+        displays: &mut Displays,
+    ) -> Option<Closing> {
         self.end();
-        displays.router.detach(self.id);
+        // Its input stops from the reader's next event, before what it holds is let
+        // go; its reader stops waiting for the control loop.
+        self.route.close();
+        self.quota.close();
+        self.input_quota.close();
+        displays.fits_detach(self.id);
+        displays.levels_detach(self.id);
+        displays.keyframes_detach(self.id);
         displays.input(crate::input::Ev::Release { from: self.id });
         let closing = Closing {
             id: self.id,
@@ -737,8 +837,10 @@ impl Session {
         jobs
     }
 
-    /// Tells the headset what changed, then the replies.
-    pub fn publish(&mut self, displays: &mut Displays, store: &Store, focus: Option<ScreenId>) {
+    /// Tells the headset what changed, then the replies: whether anything changed (its
+    /// route may have, see [`Session::streams_route`]).
+    pub fn publish(&mut self, displays: &Displays, store: &Store, focus: Option<ScreenId>) -> bool {
+        let arranged = self.arranged.answered(|mark| displays.desk().did(mark));
         let sources = publish::Sources {
             displays,
             wanted: &store.wanted(),
@@ -747,21 +849,84 @@ impl Session {
             volume: self.shares_volume,
             mic: self.standing.mic,
             no_limits: self.standing.no_limits,
+            arranged,
         };
-        for msg in self.publisher.changed(&sources) {
+        // The streams of displays listed only now go to it once the control loop has
+        // its route again (see `sessions::routes`): after the list, which their start
+        // must not overtake.
+        let changed = self.publisher.changed(&sources);
+        let told = !changed.is_empty();
+        for msg in changed {
             self.outbox.control(msg);
-        }
-        let listed = self
-            .publisher
-            .streamable()
-            .map(ScreenId::from_wire)
-            .collect();
-        for id in displays.router.publish(self.id, &listed) {
-            displays.fresh_picture(id);
         }
         for reply in self.replies.drain(..) {
             self.outbox.control(reply);
         }
+        told
+    }
+}
+
+#[cfg(test)]
+impl Session {
+    /// A session that is open on no connection, with `access`, for tests of the
+    /// control loop: the headset is worn, nothing is sent anywhere, and no watcher
+    /// of the PC's notifications or sound runs.
+    pub(crate) fn idle(id: SessionId, access: Access) -> Self {
+        Session {
+            id,
+            publisher: publish::Publisher::new(HeadsetState::default(), access),
+            configured: access,
+            standing: Standing::default(),
+            outbox: Arc::new(outbox::Outbox::default()),
+            closer: Closer::new(|| {}),
+            writer: None,
+            via: "test",
+            taken_off_at: None,
+            asleep: false,
+            shares_volume: false,
+            notifications: None,
+            sound_source: None,
+            sound_from: None,
+            battery_warned: false,
+            mic_denied: false,
+            replies: Vec::new(),
+            waiting: Vec::new(),
+            commands: BTreeMap::new(),
+            answers: Answers::default(),
+            last_command: 0,
+            volume: None,
+            ups: Arc::new(ups::Ups::new(false, false)),
+            wants_input: false,
+            no_input_said: false,
+            route: Arc::new(Route::new(crate::input::InputSender::watched().0)),
+            places: Arc::default(),
+            quota: Quota::new(),
+            input_quota: Quota::with(crate::input::INPUT_IN_FLIGHT),
+            latest: Arc::default(),
+            arranged: arranged::Arranged::default(),
+        }
+    }
+
+    /// The same, of a headset that can do what `caps` says.
+    pub(crate) fn idle_as(id: SessionId, access: Access, caps: state::HeadsetCaps) -> Self {
+        let headset = HeadsetState {
+            caps: Some(caps),
+            ..HeadsetState::default()
+        };
+        Session {
+            publisher: publish::Publisher::new(headset, access),
+            ..Self::idle(id, access)
+        }
+    }
+
+    /// Its input route, as its reader has it.
+    pub(crate) fn route(&self) -> &Arc<Route> {
+        &self.route
+    }
+
+    /// Keeps `msg` as its reader does a gaze or a battery (see `link::Latest`).
+    pub(crate) fn keep_latest(&self, msg: ClientMsg) -> bool {
+        self.latest.keep(msg)
     }
 }
 
@@ -771,8 +936,98 @@ pub fn desktop_not_responding() -> String {
     i18n::t("pc-session-the-desktop-does-not-respond").into()
 }
 
+/// Whether a headset (the main one if `main`, on the head if `worn`) is waited for to
+/// place a monitor added from the PC itself, before the PC shows it on the desktop. The
+/// headset app sends an `Arrange` with every monitor's place once the arrangement held
+/// still, the first one only after every monitor streams, so it is waited for before
+/// that too. No part of the headset's state promises an `Arrange`: a headset that never
+/// sends one costs a new monitor the wait (`placing::PLACE_WAIT`), then the PC's place
+/// counts. A guest's arrangement does not move the desktop, and a headset off the head
+/// does not arrange: neither makes the PC wait, unless the main headset of these
+/// sessions sent where the monitors stand (see `Displays::set_layout`).
+fn places_monitors(main: bool, worn: bool) -> bool {
+    main && worn
+}
+
 /// Whether the headset is on the head, as it last said (one that never said counts as
 /// worn).
 fn worn(headset: &HeadsetState) -> bool {
     headset.presence.is_none_or(|p| p.worn)
+}
+
+#[cfg(test)]
+mod tests {
+    use prostir_proto::state::Presence;
+
+    use super::*;
+    use crate::input::route::Carried;
+    use crate::input::route::tests::{one_display, to};
+
+    fn with(perms: u32) -> Access {
+        Access {
+            role: role::GUEST,
+            perms,
+        }
+    }
+
+    /// Only the main headset, on the head, is waited for to place a monitor added from
+    /// the PC before its first arrangement.
+    #[test]
+    fn who_places_a_monitor_added_from_the_pc() {
+        assert!(places_monitors(true, true));
+        assert!(!places_monitors(false, true), "a guest");
+        assert!(!places_monitors(true, false), "taken off");
+    }
+
+    /// The session's input route has its rights, whether its headset is worn and
+    /// whether it goes on as soon as they change: the reader's next move is checked
+    /// against them, before anything is let go.
+    #[test]
+    fn the_input_route_follows_the_session() {
+        let (events, _rx) = crate::events::channel();
+        let mut displays = Displays::idle(&events);
+        let mut s = Session::idle(1, with(perms::INPUT));
+        s.set_places(&one_display());
+        let route = Arc::clone(&s.route);
+        let now = Instant::now();
+        assert_eq!(route.carry(1, &to(1), now, None), Carried::Sent);
+
+        s.set_configured(with(0));
+        assert_eq!(
+            route.carry(1, &to(1), now, None),
+            Carried::Wish,
+            "taken away"
+        );
+        s.set_configured(with(perms::INPUT));
+        assert_eq!(
+            route.carry(1, &to(1), now, None),
+            Carried::Sent,
+            "given back"
+        );
+
+        s.publisher.headset.presence = Some(Presence { worn: false });
+        s.headset_changed(&mut displays);
+        assert_eq!(
+            route.carry(1, &to(1), now, None),
+            Carried::Dropped,
+            "taken off"
+        );
+        s.publisher.headset.presence = Some(Presence { worn: true });
+        s.headset_changed(&mut displays);
+        assert_eq!(
+            route.carry(1, &to(1), now, None),
+            Carried::Sent,
+            "worn again"
+        );
+
+        let quota = Arc::clone(&s.quota);
+        let input_quota = Arc::clone(&s.input_quota);
+        assert!(s.finish(None, &mut displays).is_none());
+        assert_eq!(route.carry(1, &to(1), now, None), Carried::Dropped, "ended");
+        assert!(quota.take().is_none(), "its reader waits for nothing");
+        assert!(matches!(
+            input_quota.take_within(Duration::ZERO),
+            crate::events::Took::Closed
+        ));
+    }
 }

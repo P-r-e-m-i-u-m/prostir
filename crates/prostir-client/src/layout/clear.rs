@@ -25,7 +25,7 @@ use prostir_layout::space::{self, Frame, VIEW_CONE, elevation};
 
 use super::apart::Look;
 use super::limit::{Bounds, within};
-use super::{Key, Placement, SEEN_SLACK};
+use super::{BendOf, Key, Placement, SEEN_SLACK};
 
 /// The lowest the middle of the group goes below eye level (60°, the owner's choice of
 /// 2026-12-03: on the random desks half as many with no room as at 45°).
@@ -157,12 +157,13 @@ pub enum Cleared<K> {
 }
 
 /// What the group is cleared of, and within what.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct Clear<'a, K> {
     /// The PC's own displays shown, the first one's plane the group's: where each
     /// stands, or would stand in the group when its stream has not come yet.
     pub group: &'a [Face<K>],
-    /// The monitors (window panels, menus and the keyboard are not).
+    /// The monitors (window panels, menus and the keyboard are not), each by its chord
+    /// as drawn (see `space::Face::drawn`): the edges the eye sees.
     pub others: &'a [Face<K>],
     /// Pairs (of the group, a monitor) that may be seen this deep into each other: put
     /// so by hand, or as the least bad place.
@@ -173,9 +174,8 @@ pub struct Clear<'a, K> {
     pub floor: Option<f32>,
     pub bounds: Bounds,
     pub limits: Limits,
-    /// The radius of the cylinder the displays and the monitors are drawn on (none
-    /// flat).
-    pub curve: Option<f32>,
+    /// How each of the displays and the monitors is curved.
+    pub bend_of: BendOf<'a, K>,
 }
 
 /// The eyes the group is looked at from: the frame's, and leaning [`LEAN`] from it
@@ -493,7 +493,10 @@ impl<K: Key> Search<'_, K> {
                 aspect,
                 eye,
                 c.floor,
-                &c.bounds.loosened_for(&g.1, aspect, eye),
+                &c.bounds
+                    .shaped((c.bend_of)(g.0).is_some())
+                    .loosened_for(&g.1, aspect, eye),
+                (c.bend_of)(g.0),
             )
         })
     }
@@ -536,7 +539,9 @@ impl<K: Key> Search<'_, K> {
         for g in c.group {
             let p = turned(&g.1, t);
             let h = g.2 * t.scale;
-            let looks = self.eyes.map(|e| Look::new(&p, h, e));
+            // Seen by its chord as drawn, as the others are.
+            let mine = space::Face::shown(p, h, (c.bend_of)(g.0));
+            let looks = self.eyes.map(|e| Look::new(&mine.at, h, e));
             for (i, o) in c.others.iter().enumerate() {
                 let (base_eye, base_lean) = c
                     .base
@@ -544,12 +549,10 @@ impl<K: Key> Search<'_, K> {
                     .find(|b| b.0 == g.0 && b.1 == o.0)
                     .map_or((0.0, 0.0), |b| (b.2, b.3));
                 let seen = &self.seen[i];
-                let cut = space::cut(
-                    &space::Face::shown(p, h, c.curve),
-                    &space::Face::shown(o.1, o.2, c.curve),
-                );
+                let cut = space::cut(&mine, &space::Face::drawn(o.1, o.2, (c.bend_of)(o.0)));
                 // Hung from it: no lean shows more of one than the eye does.
-                let edge = !looks[0].apart_by(&seen[0], APART) && at_edge((&p, h), (&o.1, o.2));
+                let edge =
+                    !looks[0].apart_by(&seen[0], APART) && at_edge((&mine.at, h), (&o.1, o.2));
                 let (mut from_eye, mut most) = (f64::MIN, f64::MIN);
                 for (e, look) in looks.iter().enumerate() {
                     if e > 0 && edge {

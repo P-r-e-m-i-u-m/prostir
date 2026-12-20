@@ -108,7 +108,8 @@ pub struct Kept {
 /// it read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unread {
-    /// The first word of the line: a key, or what names the line.
+    /// What the line starts with: a key, or what names the line (a display's key, or
+    /// `bend` and a display's key).
     pub key: String,
     /// The line this version writes for what it read.
     pub written: String,
@@ -130,12 +131,12 @@ impl Kept {
     }
 
     /// Keeps what followed the words this version reads on lines of fixed length:
-    /// `pending` has, for the first word of each line, the words that followed, and
+    /// `pending` has, for what each line starts with, the words that followed, and
     /// `written` is the text this version writes of what it read, where the line is.
     /// Each is put back on its line for as long as the line is written as it is there.
     pub fn line_tails(&mut self, pending: &[(String, String)], written: &str) {
         for (key, rest) in pending {
-            if let Some(line) = written.lines().find(|l| l.split(' ').next() == Some(key)) {
+            if let Some(line) = written.lines().find(|l| starts_with(l, key)) {
                 self.unread(key, line, &format!("{line} {rest}"));
             }
         }
@@ -188,8 +189,7 @@ impl Kept {
             let (body, end) = line
                 .strip_suffix('\n')
                 .map_or((line, ""), |body| (body, "\n"));
-            let word = body.split(' ').next().unwrap_or("");
-            if let Some(at) = self.unread.iter().position(|u| u.key == word) {
+            if let Some(at) = self.unread.iter().position(|u| starts_with(body, &u.key)) {
                 // Still what was written for what was read: the line as it was.
                 // Another: written from something else, and the old line is not to
                 // come back.
@@ -209,6 +209,12 @@ impl Kept {
         }
         out.push_str(&self.tail);
     }
+}
+
+/// Whether `line` starts with the words `key`: all of the line, or followed by more.
+fn starts_with(line: &str, key: &str) -> bool {
+    line.strip_prefix(key)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
 }
 
 /// What a read of a file passed over: lines it knows by their first word but could
@@ -493,8 +499,8 @@ mod tests {
         skipped.line(2);
         assert_eq!((skipped.count, skipped.first), (2, Some(4)));
         // What is kept is not counted as passed over.
-        skipped.kept.line("bend 3 1.2");
-        assert_eq!(skipped.kept.as_str(), "bend 3 1.2\n");
+        skipped.kept.line("roll 3 1.2");
+        assert_eq!(skipped.kept.as_str(), "roll 3 1.2\n");
         assert_eq!(skipped.count, 2);
     }
 

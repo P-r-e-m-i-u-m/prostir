@@ -6,15 +6,37 @@ fn d(n: u32) -> DisplayId {
     DisplayId(n)
 }
 
-/// Takes the records the writer sends, and reads them back as the headset would.
+/// The headset of `o` has stream `n` and takes its frames as they come.
+fn taking(o: &Outbox, n: u32) {
+    o.deliveries(|ds| {
+        let d = ds.of(d(n), 1).unwrap();
+        d.need_keyframe = false;
+        d.waits_told = true;
+    });
+}
+
+/// Whether the headset of `o` waits for a keyframe of stream `n`, and the control
+/// loop is to hear so again.
+fn waits_for_keyframe(o: &Outbox, n: u32) -> bool {
+    o.deliveries(|ds| {
+        ds.streams
+            .get(&d(n))
+            .is_some_and(|d| d.need_keyframe && !d.waits_told)
+    })
+}
+
+/// Takes the records the writer sends, with the lane and class it says for each, and
+/// reads them back as the headset would.
 #[derive(Default)]
 pub(crate) struct Capture {
     records: Vec<Vec<u8>>,
+    said: Vec<(u8, Class)>,
 }
 
 impl RecordSender for Capture {
-    fn send(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+    fn send(&mut self, lane: u8, class: Class, parts: &[&[u8]]) -> io::Result<()> {
         self.records.push(parts.concat());
+        self.said.push((lane, class));
         Ok(())
     }
 
@@ -33,6 +55,25 @@ impl Capture {
     /// The lane of each packet sent so far.
     fn lanes(&self) -> Vec<u8> {
         self.records.iter().map(|r| r[1]).collect()
+    }
+
+    /// Each message the packets make, with the class its packets were sent in (the
+    /// same for all of them), in the order they completed.
+    fn classes(&self) -> Vec<(HostMsg, Class)> {
+        let mut asm = HostMsg::assembler();
+        asm.set_limits(HostMsg::limits(true));
+        let mut out = Vec::new();
+        let mut of_lane: BTreeMap<u8, Vec<Class>> = BTreeMap::new();
+        for (r, &(lane, class)) in self.records.iter().zip(&self.said) {
+            assert_eq!(r[1], lane, "the transport is told the packet's lane");
+            of_lane.entry(lane).or_default().push(class);
+            if let Some(m) = asm.push(r).unwrap() {
+                let classes = of_lane.remove(&lane).unwrap();
+                assert!(classes.iter().all(|c| *c == class), "{classes:?}");
+                out.push((HostMsg::from_message(m).unwrap().unwrap(), class));
+            }
+        }
+        out
     }
 
     /// The messages the packets make, in the order they completed.
@@ -66,6 +107,70 @@ fn send(o: &Outbox, lanes: &mut Lanes, out: &mut Capture, n: usize) {
         };
         lanes.send(pick, out).unwrap();
     }
+}
+
+/// The writer tells the transport what each message may go through: control must
+/// arrive, only the newest place of the pointer counts, sound and frames may be lost,
+/// and a stream's start and end must arrive, in its lane.
+#[test]
+fn each_message_goes_in_its_class() {
+    let o = Outbox::default();
+    let (mut lanes, mut out) = (Lanes::default(), Capture::default());
+    let start = HostMsg::StreamStart {
+        id: d(2),
+        generation: Gen(1),
+        w: 640,
+        h: 360,
+        codec: prostir_proto::Codec::H264,
+    };
+    o.control(start);
+    send(&o, &mut lanes, &mut out, 100);
+    assert!(o.video(d(2), true, frame(2, true, 2 * FRAGMENT)));
+    o.audio(HostMsg::Audio {
+        seq: 0,
+        at: 0,
+        pcm: vec![1; 4],
+    });
+    o.cursor(HostMsg::CursorAt {
+        display: Some(d(2)),
+        u: 1,
+        v: 2,
+        shape: 0,
+    });
+    o.control(HostMsg::PairingRequired);
+    send(&o, &mut lanes, &mut out, 100);
+    o.control(HostMsg::StreamEnd {
+        id: d(2),
+        generation: Gen(1),
+    });
+    send(&o, &mut lanes, &mut out, 100);
+    let said: Vec<(&str, Class)> = out
+        .classes()
+        .iter()
+        .map(|(m, class)| {
+            let name = match m {
+                HostMsg::StreamStart { .. } => "start",
+                HostMsg::Frame { .. } => "frame",
+                HostMsg::Audio { .. } => "sound",
+                HostMsg::CursorAt { .. } => "pointer",
+                HostMsg::PairingRequired => "control",
+                HostMsg::StreamEnd { .. } => "end",
+                other => panic!("{other:?}"),
+            };
+            (name, *class)
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("start", Class::Reliable),
+            ("control", Class::Reliable),
+            ("pointer", Class::Latest(CURSOR_KIND)),
+            ("sound", Class::Droppable),
+            ("frame", Class::Droppable),
+            ("end", Class::Reliable),
+        ]
+    );
 }
 
 #[test]
@@ -150,6 +255,7 @@ fn streams_take_turns() {
 #[test]
 fn a_keyframe_replaces_older_frames() {
     let o = Outbox::default();
+    taking(&o, 1);
     let (mut lanes, mut out) = (Lanes::default(), Capture::default());
     assert!(o.video(d(1), false, frame(1, false, 2 * FRAGMENT)));
     send(&o, &mut lanes, &mut out, 1);
@@ -170,7 +276,7 @@ fn a_keyframe_replaces_older_frames() {
     assert_eq!(stats.video[&d(1)].dropped.replaced, 1);
     assert_eq!(stats.video[&d(2)].dropped.total(), 0);
     // Replaced by a keyframe: nothing to ask the encoder for.
-    assert!(o.take_dropped().is_empty());
+    assert!(!waits_for_keyframe(&o, 1));
 }
 
 /// A stream's start goes in its own lane, after the frame of the old size that is
@@ -199,13 +305,17 @@ fn a_stream_start_follows_the_frame_being_sent() {
 #[test]
 fn late_frames_are_dropped_until_a_keyframe() {
     let o = Outbox::default();
+    taking(&o, 1);
+    taking(&o, 2);
     o.video(d(1), false, frame(1, false, 10));
     o.video(d(1), false, frame(1, false, 10));
     // Another stream is not affected.
     std::thread::sleep(MAX_AGE + Duration::from_millis(20));
     o.video(d(2), false, frame(2, false, 10));
     assert_eq!(o.sent(), [frame(2, false, 10)]);
-    assert_eq!(o.take_dropped(), BTreeSet::from([d(1)]));
+    // Its headset waits for a keyframe from now on; the other's does not.
+    assert!(waits_for_keyframe(&o, 1));
+    assert!(!waits_for_keyframe(&o, 2));
     // Lost: the stream takes only a keyframe now.
     assert!(!o.video(d(1), false, frame(1, false, 10)));
     assert!(o.video(d(1), true, frame(1, true, 10)));

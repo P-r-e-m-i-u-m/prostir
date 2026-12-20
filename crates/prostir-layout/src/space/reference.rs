@@ -12,7 +12,9 @@
 //! along it, and a cut is found only as a sign change between two neighbouring lines;
 //! at angles a little larger, up to some 1e-3, the place a line goes through the other
 //! moves metres from one line to the next, and a cut can fall between lines. A line
-//! within `ON` (0.05 mm) of the other counts as on it. A cut less than about a tenth of a
+//! within `ON` (0.05 mm) of the other counts as on it (in [`crosses_by_step`], which the
+//! headset's desks measure by, only within a micrometre: two a hair apart at a shallow
+//! angle come near along a strip but do not go through each other). A cut less than about a tenth of a
 //! millimetre across both may be missed. The random pairs of `space::exact` meet none
 //! of these that the checks above do not catch; the desks of the headset's tests ask
 //! only for cuts deeper than a millimetre.
@@ -27,6 +29,10 @@ pub const STEP: f64 = 0.0005;
 
 /// A line lying this close to a face is on it (metres).
 const ON: f64 = 0.00005;
+
+/// For [`crosses_by_step`]: a line this close to a face is on it, the two one surface
+/// (metres, a micrometre: as near as the room's `f32` places say two are the same).
+const COINCIDENT: f64 = 0.000_001;
 
 /// A face in `f64`, made smaller on every side.
 #[derive(Debug, Clone, Copy)]
@@ -120,7 +126,7 @@ impl Shape {
 /// Lines along `b` (along its plane, or its axis) do not go through it: there, one that
 /// lies on it, or two next to each other on its two sides (where `a` crosses it between
 /// them), and the point between them some length within both.
-fn through(a: &Shape, b: &Shape, step: f64) -> bool {
+fn through(a: &Shape, b: &Shape, step: f64, on: f64) -> bool {
     let way = a.y;
     let mut last: Option<(DVec3, f64)> = None;
     a.lines(step).any(|from| {
@@ -153,13 +159,13 @@ fn through(a: &Shape, b: &Shape, step: f64) -> bool {
             }
         };
         let before = last.replace((from, off));
-        if off.abs() < ON && lies_on(a, b, from) {
+        if off.abs() < on && lies_on(a, b, from) {
             return true;
         }
         before.is_some_and(|(p, f)| {
             (f < 0.0) != (off < 0.0)
-                && f.abs() >= ON
-                && off.abs() >= ON
+                && f.abs() >= on
+                && off.abs() >= on
                 && lies_on(a, b, p + (from - p) * (f / (f - off)))
         })
     })
@@ -207,6 +213,23 @@ pub fn cuts(a: &Face, b: &Face, shrink: f64) -> bool {
 
 /// [`cuts`] with the lines `step` apart.
 pub fn cuts_by_step(a: &Face, b: &Face, shrink: f64, step: f64) -> bool {
+    cuts_within(a, b, shrink, step, ON)
+}
+
+/// [`cuts_by_step`] by how far one goes through the other: two that only come near,
+/// however long a strip they run alongside (a hair apart at a shallow angle), do not;
+/// two on one surface still do. What the headset's desks measure a cut by.
+pub fn crosses_by_step(a: &Face, b: &Face, shrink: f64, step: f64) -> bool {
+    cuts_within(a, b, shrink, step, COINCIDENT)
+}
+
+/// How deep `a` and `b` go through each other by [`crosses_by_step`], as [`depth`].
+pub fn crossing_depth(a: &Face, b: &Face, from: f64, step: f64) -> f64 {
+    deepest(|by| crosses_by_step(a, b, by, step), a, b, from)
+}
+
+/// [`cuts_by_step`], a line within `on` of the other lying on it.
+fn cuts_within(a: &Face, b: &Face, shrink: f64, step: f64, on: f64) -> bool {
     let (Some(x), Some(y)) = (Shape::new(a, shrink), Shape::new(b, shrink)) else {
         return false;
     };
@@ -218,7 +241,7 @@ pub fn cuts_by_step(a: &Face, b: &Face, shrink: f64, step: f64) -> bool {
     if x.o.distance(y.o) > reach(&x) + reach(&y) {
         return false;
     }
-    through(&x, &y, step) || through(&y, &x, step)
+    through(&x, &y, step, on) || through(&y, &x, step, on)
 }
 
 /// Whether [`cuts`] says the same made `by` smaller and larger, as `shrink`: not a case
@@ -232,7 +255,12 @@ pub fn settled(a: &Face, b: &Face, shrink: f64, by: f64) -> bool {
 /// a millimetre): the least each has to be made smaller on every side not to; 0 where
 /// they do not at `from`.
 pub fn depth(a: &Face, b: &Face, from: f64, step: f64) -> f64 {
-    let cuts = |by: f64| cuts_by_step(a, b, by, step);
+    deepest(|by| cuts_by_step(a, b, by, step), a, b, from)
+}
+
+/// The least `by` from `from` for which `cuts` no longer holds, 0 where it does not at
+/// `from`.
+fn deepest(cuts: impl Fn(f64) -> bool, a: &Face, b: &Face, from: f64) -> f64 {
     if !cuts(from) {
         return 0.0;
     }
@@ -246,4 +274,59 @@ pub fn depth(a: &Face, b: &Face, from: f64, step: f64) -> f64 {
         }
     }
     hi
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::space::Placement;
+    use glam::{Quat, Vec3};
+
+    fn flat(z: f32, yaw_deg: f32) -> Face {
+        Face {
+            at: Placement {
+                position: Vec3::new(0.0, 0.0, z),
+                rotation: Quat::from_rotation_y(yaw_deg.to_radians()),
+                width: 0.6,
+            },
+            height: 0.4,
+            radius: None,
+        }
+    }
+
+    fn curved(position: Vec3, yaw: f32, width: f32, radius: f32) -> Face {
+        Face {
+            at: Placement {
+                position,
+                rotation: Quat::from_rotation_y(yaw),
+                width,
+            },
+            height: 0.4,
+            radius: Some(radius),
+        }
+    }
+
+    #[test]
+    fn a_hair_apart_is_no_cut_but_a_shallow_crossing_is() {
+        // Parallel, 0.03 mm apart: near, not through.
+        let (a, near) = (flat(-1.0, 0.0), flat(-1.000_03, 0.0));
+        assert!(
+            cuts_by_step(&a, &near, 0.001, STEP),
+            "the old measure says cut"
+        );
+        assert!(!crosses_by_step(&a, &near, 0.001, STEP));
+        assert_eq!(crossing_depth(&a, &near, 0.0001, STEP), 0.0);
+        // Two on one cylinder (radius 1 m round the eye), 0.03 mm apart along it at
+        // the nearest: alongside, not through.
+        let r = 1.0;
+        let on = curved(Vec3::new(0.0, 0.0, -r * 0.98), 0.0, 0.8, r);
+        let inside = curved(Vec3::new(0.0, 0.0, -r * 0.98 + 0.000_03), 0.0, 0.8, r);
+        assert!(!crosses_by_step(&on, &inside, 0.001, STEP));
+        // Turned 1 degree about their middles: a shallow crossing, 5 mm either side.
+        let turned = flat(-1.0, 1.0);
+        assert!(crosses_by_step(&a, &turned, 0.001, STEP));
+        assert!(crossing_depth(&a, &turned, 0.0001, STEP) > 0.1);
+        // One surface, overlapping: still a cut.
+        assert!(crosses_by_step(&a, &flat(-1.0, 0.0), 0.001, STEP));
+    }
 }

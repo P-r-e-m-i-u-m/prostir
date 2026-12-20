@@ -279,6 +279,7 @@ impl Sim {
         let part = Displays {
             displays: monitors.iter().map(|n| monitor(*n)).collect(),
             primary: monitors.first().map(|n| DisplayId(*n)),
+            arranged: 0,
         };
         self.net(NetEvent::Part(PC, HostMsg::Displays { part }));
     }
@@ -379,14 +380,14 @@ fn reset_puts_the_arrangement_back() {
             .iter()
             .any(|l| l.position.distance(p.position) < 1e-3)
     };
-    let at = sim.m.hold(thing).expect("taken");
+    let at = sim.m.hold(0, thing).expect("taken");
     let moved = Placement {
         position: at.position + Vec3::new(0.1, 0.5, 0.3),
         width: at.width * 1.3,
         ..at
     };
     sim.m.drag(thing, moved, Vec3::ZERO);
-    sim.m.let_go(sim.now, thing);
+    sim.m.let_go(sim.now, 0);
     let here = |sim: &Sim| *sim.m.world().placement(k(1)).expect("placed");
     assert!(here(&sim).position.distance(laid.position) > 0.3, "moved");
 
@@ -407,7 +408,7 @@ fn reset_puts_the_arrangement_back() {
     assert!((back.width - laid.width).abs() < 1e-4, "its size");
 
     // From the PC, at once.
-    let at = sim.m.hold(thing).expect("taken");
+    let at = sim.m.hold(0, thing).expect("taken");
     sim.m.drag(
         thing,
         Placement {
@@ -416,7 +417,7 @@ fn reset_puts_the_arrangement_back() {
         },
         Vec3::ZERO,
     );
-    sim.m.let_go(sim.now, thing);
+    sim.m.let_go(sim.now, 0);
     sim.take();
     sim.command(12, Command::ResetArrangement);
     let fx = sim.take();
@@ -435,29 +436,29 @@ fn locked_from_the_pc_and_the_menu() {
     sim.connect(&[1, 2]);
     assert!(!sim.m.settings().locked, "off at first");
     // Locked while a hand carries a monitor: it is let go.
-    assert!(sim.m.hold(Thing::Display(k(2))).is_some());
+    assert!(sim.m.hold(0, Thing::Display(k(2))).is_some());
     sim.take();
     sim.command(16, Command::Lock { on: true });
     let fx = sim.take();
     assert_eq!(reply_of(&fx, 16), Some(&Outcome::Done));
     assert!(sim.m.settings().locked);
-    assert!(!sim.m.holds(Thing::Display(k(2))), "let go");
+    assert!(!sim.m.world().holds(Thing::Display(k(2))), "let go");
     let mut text = String::new();
     sim.m.write_file(persist::File::Settings, &mut text);
     assert!(text.contains("locked on"), "kept: {text}");
     let thing = Thing::Display(k(1));
-    assert_eq!(sim.m.hold(thing), None);
+    assert_eq!(sim.m.hold(0, thing), None);
     let said = sim.m.toast().map(|t| t.text.clone());
     assert_eq!(
         said.as_deref(),
         Some(sim.m.texts().t("headset-note-locked"))
     );
-    assert!(sim.m.hold(Thing::Menu).is_some(), "the menu is taken");
-    sim.m.let_go(sim.now, Thing::Menu);
+    assert!(sim.m.hold(0, Thing::Menu).is_some(), "the menu is taken");
+    sim.m.let_go(sim.now, 0);
     sim.menu(Action::Drag(crate::settings::Drag::One));
     assert!(!sim.m.settings().locked, "unlocked by the menu");
-    assert!(sim.m.hold(thing).is_some(), "taken again");
-    sim.m.let_go(sim.now, thing);
+    assert!(sim.m.hold(0, thing).is_some(), "taken again");
+    sim.m.let_go(sim.now, 0);
     sim.command(17, Command::Lock { on: true });
     sim.command(18, Command::Lock { on: false });
     let fx = sim.take();
@@ -503,6 +504,31 @@ fn the_way_a_hand_moves_monitors_is_chosen_and_kept() {
     // A file from before the four ways.
     let old = Settings::parse("move-all on\nlocked off\n");
     assert_eq!((old.drag, old.locked), (Drag::All, false));
+}
+
+/// Which hand moves the mouse: both at first; a choice of the menu is kept in the
+/// settings, saved once, and read back; the palm menu's side is not touched by it.
+#[test]
+fn the_mouse_hand_is_chosen_and_kept() {
+    use crate::settings::MouseHand;
+    let mut sim = Sim::new();
+    sim.connect(&[1]);
+    assert_eq!(sim.m.settings().mouse_hand, MouseHand::Both);
+    sim.saves();
+    for (hand, word) in [
+        (MouseHand::Left, "left"),
+        (MouseHand::Right, "right"),
+        (MouseHand::Both, "both"),
+    ] {
+        sim.menu(Action::MouseHand(hand));
+        assert_eq!(sim.m.settings().mouse_hand, hand);
+        assert!(!sim.m.settings().left_handed);
+        assert_eq!(sim.saves(), [persist::File::Settings], "saved once");
+        let mut text = String::new();
+        sim.m.write_file(persist::File::Settings, &mut text);
+        assert!(text.contains(&format!("\nmouse-hand {word}\n")), "{text}");
+        assert_eq!(Settings::parse(&text).mouse_hand, hand);
+    }
 }
 
 /// Scenario 9: a hundred changes in a pass are one save of each file changed, said at
@@ -591,6 +617,55 @@ fn the_system_menu_ends_a_drag_with_one_save() {
     assert!(!sim.saves().contains(&persist::File::Desk));
 }
 
+/// The room keeps one record per hand: a monitor taken by the right hand while the
+/// left holds nothing is in the right hand's record. When the room lets go on its own
+/// ("Tidy up" lays everything out anew), the hand reads that it holds nothing on its
+/// next frame, is idle, and moves nothing after.
+#[test]
+fn the_room_lets_go_and_the_hand_reads_it() {
+    let mut sim = Sim::new();
+    sim.connect(&[1, 2]);
+    sim.menu(Action::Close);
+    let mut hands = Hands::new();
+    let at = sim.m.world().shown(k(1)).expect("drawn").position;
+    let ray = Some(Ray {
+        origin: Vec3::new(0.0, -0.3, 0.0),
+        dir: (at - Vec3::new(0.0, -0.3, 0.0)).normalize(),
+    });
+    let mut right = HandState {
+        ray,
+        ..HandState::default()
+    };
+    let step = |sim: &mut Sim, hands: &mut Hands, right: &mut HandState, origin: Vec3| {
+        sim.now += 11 * MS;
+        right.grab.update(1.0);
+        right.ray = right.ray.map(|r| Ray { origin, ..r });
+        let input = frame(*right);
+        sim.m.tick(sim.now, &input);
+        hands.buttons(sim.now, &input, &mut sim.m);
+        hands.step(sim.now, &input, &mut sim.m, &mut Pictures(None));
+        sim.m.animate(sim.now, &input);
+    };
+    step(&mut sim, &mut hands, &mut right, Vec3::new(0.0, -0.3, 0.0));
+    assert_eq!(sim.m.world().held(0), None, "the left hand holds nothing");
+    assert_eq!(sim.m.world().held(1), Some(Thing::Display(k(1))));
+    assert!(hands.carried(1).is_some());
+    // The room lets go while the grip is still down.
+    sim.menu(Action::Tidy);
+    assert_eq!(sim.m.world().held(1), None);
+    step(&mut sim, &mut hands, &mut right, Vec3::new(0.2, -0.3, 0.0));
+    assert!(hands.carried(1).is_none(), "idle once it read the record");
+    assert!(!hands.busy());
+    let laid = sim.m.world().placement(k(1)).copied();
+    step(&mut sim, &mut hands, &mut right, Vec3::new(0.5, -0.3, 0.0));
+    assert_eq!(
+        sim.m.world().placement(k(1)).copied(),
+        laid,
+        "not moved after"
+    );
+    assert!(!sim.m.world().holding());
+}
+
 /// A click on the menu goes through the menu's picture: the hand says where, the
 /// picture says which action, and the model does it, as a press of the menu.
 #[test]
@@ -633,7 +708,7 @@ fn a_tracked_keyboard_cuts_a_drag_short() {
     let mut sim = Sim::of(caps);
     sim.menu(Action::KeyboardWindow(true));
     sim.frames_seeing(50 * MS, None);
-    let at = sim.m.hold(Thing::Keyboard).expect("taken");
+    let at = sim.m.hold(0, Thing::Keyboard).expect("taken");
     sim.m.drag(Thing::Keyboard, at, Vec3::ZERO);
     assert!(sim.m.world().holds(Thing::Keyboard));
     sim.frames_seeing(50 * MS, Some(keyboard_on_desk()));
@@ -641,8 +716,9 @@ fn a_tracked_keyboard_cuts_a_drag_short() {
     assert!(sim.m.keyboard_follows());
 }
 
-/// A stream that ends, and a display gone from the PC's list, drop their streams; a
-/// stream that starts again for the same display is the shell's to keep.
+/// A stream that ends drops its stream; a display gone from the PC's list keeps its
+/// stream until that stream's end comes, which is what ends it; a stream that starts
+/// again for the same display is the shell's to keep.
 #[test]
 fn streams_gone_are_dropped() {
     let mut sim = Sim::new();
@@ -655,7 +731,35 @@ fn streams_gone_are_dropped() {
     assert!(!sim.m.world().streams(k(2)));
     sim.list(&[2]);
     let fx = sim.take();
-    assert!(fx.contains(&Effect::Video(VideoCmd::Drop(k(1)))), "{fx:?}");
+    assert!(!fx.contains(&Effect::Video(VideoCmd::Drop(k(1)))), "{fx:?}");
+    sim.net(NetEvent::StreamEnd {
+        pc: PC,
+        id: DisplayId(1),
+    });
+    assert_eq!(sim.take(), [Effect::Video(VideoCmd::Drop(k(1)))]);
+}
+
+/// A monitor removed and at once added again, its messages in the order lanes that
+/// overtake each other may bring them: the old stream's end and the new stream's
+/// start (in the stream's lanes) before the list without it and the list with it
+/// again (in the control lane). The late list without it does not stop the new
+/// stream: the monitor shows its picture again once listed.
+#[test]
+fn a_late_list_does_not_end_a_stream_started_since() {
+    let mut sim = Sim::new();
+    sim.connect(&[1, 2]);
+    sim.net(NetEvent::StreamEnd {
+        pc: PC,
+        id: DisplayId(2),
+    });
+    sim.stream(2, Gen(2), (2560, 1440));
+    sim.take();
+    sim.list(&[1]);
+    sim.list(&[1, 2]);
+    sim.frames(Duration::from_secs(1));
+    let fx = sim.take();
+    assert!(!fx.contains(&Effect::Video(VideoCmd::Drop(k(2)))), "{fx:?}");
+    assert!(sim.m.world().streams(k(2)), "the new stream goes on");
 }
 
 /// A session that ends drops every stream of its PC, also one whose end the network
@@ -1083,6 +1187,7 @@ impl Sim {
         let part = Displays {
             displays,
             primary: Some(DisplayId(1)),
+            arranged: 0,
         };
         self.net(NetEvent::Part(PC, HostMsg::Displays { part }));
     }
@@ -1294,7 +1399,7 @@ fn a_failed_monitor_keeps_its_place_on_the_pcs_desktop() {
         .into_iter()
         .rev()
         .find_map(|m| match m {
-            ClientMsg::Arrange { rows } => Some(rows.clone()),
+            ClientMsg::Arrange { rows, .. } => Some(rows.clone()),
             _ => None,
         })
         .expect("the arrangement told");
@@ -1841,18 +1946,18 @@ fn changed_by_hand_the_profile_is_left() {
     assert_eq!(sim.m.menu().active_profile, Some(0));
     // Taken and let go where it was.
     let thing = Thing::Display(k(1));
-    let at = sim.m.hold(thing).expect("taken");
-    sim.m.let_go(sim.now, thing);
+    let at = sim.m.hold(0, thing).expect("taken");
+    sim.m.let_go(sim.now, 0);
     sim.menu(Action::Recenter);
     assert_eq!(sim.m.menu().active_profile, Some(0), "nothing changed");
     // Moved by hand.
-    let at = sim.m.hold(thing).unwrap_or(at);
+    let at = sim.m.hold(0, thing).unwrap_or(at);
     let moved = Placement {
         position: at.position + Vec3::new(-1.0, 0.3, 0.0),
         ..at
     };
     sim.m.drag(thing, moved, Vec3::ZERO);
-    sim.m.let_go(sim.now, thing);
+    sim.m.let_go(sim.now, 0);
     assert_eq!(sim.m.menu().active_profile, None, "moved by hand");
     sim.menu(Action::NewProfile);
     sim.menu(Action::Tidy);
@@ -2146,6 +2251,7 @@ fn a_paused_monitor_is_not_a_failed_picture() {
         let part = Displays {
             displays: vec![monitor(1), second],
             primary: Some(DisplayId(1)),
+            arranged: 0,
         };
         sim.net(NetEvent::Part(PC, HostMsg::Displays { part }));
     };
@@ -2302,6 +2408,7 @@ impl Sim {
         let part = Displays {
             displays: monitors.iter().map(|n| monitor(*n)).collect(),
             primary: monitors.first().map(|n| DisplayId(*n)),
+            arranged: 0,
         };
         self.net(NetEvent::Part(PC_B, HostMsg::Displays { part }));
         for n in monitors {
@@ -2878,7 +2985,7 @@ fn the_pcs_pointer_is_drawn_over_its_monitor() {
     // The whole picture the look is drawn in: 256 of the picture's 2560 pixels wide
     // (along the arc on a curve), 256 of its 1440 high.
     let p = m.quad.at;
-    let width = layout::image_width(&p, m.curve);
+    let width = layout::image_width(&p);
     assert!(
         (quad.at.width - width * 256.0 / 2560.0).abs() < 1e-5,
         "{quad:?}"
@@ -3357,7 +3464,7 @@ fn the_layers_go_back_to_front() {
 }
 
 /// On a headset of 25 pixels a degree (in the table) the monitors are made 1:1 and
-/// their layers only sharpened. "For
+/// their layers neither supersampled nor sharpened. "For
 /// development" (shown in the preview build only) lays them out again at another size
 /// at once, its filters change the layers' with the next frame, and "Reset" puts the
 /// monitors back; the menu hears of each (its change moves).
@@ -3375,11 +3482,7 @@ fn for_development_changes_the_sizes_and_the_filters() {
     assert_eq!(world.pixels_per_degree(), Some(25.0));
     let scale = world.shown_scale(k(1)).expect("known");
     assert!((scale - 1.0).abs() < 0.02, "{scale}");
-    let only_sharpened = Quality {
-        super_sampling: false,
-        sharpening: true,
-    };
-    assert_eq!(world.layer_quality(k(1)), only_sharpened);
+    assert_eq!(world.layer_quality(k(1)), Quality::NEITHER);
     let before = *world.placement(k(1)).expect("placed");
     let rev = sim.m.rev();
     sim.menu(Action::DevSize(MonitorSize::Standard));
@@ -3389,7 +3492,11 @@ fn for_development_changes_the_sizes_and_the_filters() {
     assert_eq!(world.dev().size, MonitorSize::Standard);
     let standard = *world.placement(k(1)).expect("placed");
     assert!(standard.width < before.width * 0.9);
-    assert_eq!(world.layer_quality(k(1)), Quality::BOTH, "shown smaller");
+    assert_eq!(
+        world.layer_quality(k(1)),
+        Quality::SUPER_SAMPLED,
+        "shown smaller"
+    );
     sim.menu(Action::DevSuperSampling(Filter::Off));
     sim.menu(Action::DevSharpening(Filter::Off));
     sim.frames(20 * MS);
@@ -3432,6 +3539,7 @@ fn auto_asks_the_scale_a_monitor_wants() {
     let part = Displays {
         displays: vec![at_150(1), at_150(2)],
         primary: Some(DisplayId(1)),
+        arranged: 0,
     };
     sim.net(NetEvent::Part(PC, HostMsg::Displays { part }));
     sim.limits(4, true);
@@ -3500,6 +3608,7 @@ fn auto_asks_one_scale_for_a_glued_row() {
         let part = Displays {
             displays: vec![monitor(1), wide],
             primary: Some(DisplayId(1)),
+            arranged: 0,
         };
         sim.net(NetEvent::Part(PC, HostMsg::Displays { part }));
         sim.handle(Event::StreamStarted {
@@ -3512,7 +3621,7 @@ fn auto_asks_one_scale_for_a_glued_row() {
         sim.frames(Duration::from_secs(2));
         assert!(sim.m.world().glued(k(1), k(3)), "beside it");
         let thing = Thing::Display(k(3));
-        sim.m.hold(thing).expect("taken");
+        sim.m.hold(0, thing).expect("taken");
         let width = sim.m.resize_start(k(3)).expect("resized");
         sim.m.resize(width * 0.85);
         sim.m.resize_end();
@@ -3530,7 +3639,7 @@ fn auto_asks_one_scale_for_a_glued_row() {
             p.rotation = layout::facing(p.position, eye);
             sim.m.drag(thing, p, eye);
         }
-        assert!(sim.m.let_go(sim.now, thing), "glued again");
+        assert!(sim.m.let_go(sim.now, 0), "glued again");
         sim.frames(Duration::from_secs(2));
         let world = sim.m.world();
         assert!(world.glued(k(1), k(3)));
@@ -3657,7 +3766,7 @@ fn a_profile_switch_puts_the_mirror_where_it_was_saved() {
     sim.take();
     let mirror = Thing::Display(k(117));
     let move_by = |sim: &mut Sim, by: Vec3| {
-        let at = sim.m.hold(mirror).expect("taken");
+        let at = sim.m.hold(0, mirror).expect("taken");
         sim.m.drag(
             mirror,
             Placement {
@@ -3666,7 +3775,7 @@ fn a_profile_switch_puts_the_mirror_where_it_was_saved() {
             },
             Vec3::ZERO,
         );
-        sim.m.let_go(sim.now, mirror);
+        sim.m.let_go(sim.now, 0);
         sim.frames(Duration::from_secs(1));
     };
     // Put to the right, and saved so.
@@ -3791,8 +3900,8 @@ fn the_keyboard_window_settles_over_a_tracked_keyboard() {
     sim.frames_seeing(Duration::from_secs(3), None);
     assert_eq!(sim.m.keyboard_window(), Some(by_hand));
     assert!(!sim.m.keyboard_follows());
-    assert!(sim.m.hold(Thing::Keyboard).is_some(), "taken by a hand");
-    sim.m.let_go(sim.now, Thing::Keyboard);
+    assert!(sim.m.hold(0, Thing::Keyboard).is_some(), "taken by a hand");
+    sim.m.let_go(sim.now, 0);
     sim.saves();
     // Hidden by the person: gone.
     sim.menu(Action::KeyboardWindow(false));
@@ -3831,4 +3940,36 @@ fn without_tracking_the_window_stays_where_it_was_put() {
     let after = sim.m.keyboard_window().expect("shown");
     assert_ne!(after, tracked);
     assert!(after.position.distance(keyboard_on_desk().position) > 0.1);
+}
+
+/// A guest made the main headset mid-session (the main one left) tells the PC its
+/// arrangement again: the PC took none of it before, and the desktop would otherwise
+/// keep the arrangement of the headset that left.
+#[test]
+fn a_guest_made_the_main_headset_tells_its_arrangement_again() {
+    let mut sim = Sim::new();
+    let access = |role| HostMsg::Access {
+        part: state::Access {
+            role,
+            perms: state::perms::ALL,
+        },
+    };
+    sim.connect(&[1, 2]);
+    sim.net(NetEvent::Part(PC, access(state::role::GUEST)));
+    sim.frames(Duration::from_secs(3));
+    let arranged = |fx: &[Effect]| {
+        sent(fx)
+            .iter()
+            .filter_map(|m| match m {
+                ClientMsg::Arrange { seq, .. } => Some(*seq),
+                _ => None,
+            })
+            .collect::<Vec<u32>>()
+    };
+    let before = arranged(&sim.take());
+    assert!(before.is_empty(), "nothing moved: {before:?}");
+    sim.net(NetEvent::Part(PC, access(state::role::MAIN)));
+    sim.frames(Duration::from_secs(3));
+    let after = arranged(&sim.take());
+    assert_eq!(after.len(), 1, "told again: {after:?}");
 }

@@ -2,7 +2,7 @@
 //! place (`overflow`), its notes (`notes`), drawing only what changed (`damage`), the
 //! map of the monitors (`map`), and the golden test of how it all looks (`golden`).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use prostir_proto::Codec;
 use prostir_proto::state::{Encoding, Limits};
@@ -13,7 +13,7 @@ use crate::ids::DisplayKey;
 use crate::lang::{Language, Moment, Texts};
 use crate::note::Note;
 use crate::platform::store::{NoStore, Store as _};
-use crate::settings::{Background, Curve, Drag, HandMode, Preset, Settings, Sky};
+use crate::settings::{Background, Curve, Drag, HandMode, MouseHand, Preset, Settings, Sky};
 use crate::ui::draw::area::Canvas;
 use crate::ui::draw::item::{Item, Style};
 use crate::ui::draw::shapes::overlap;
@@ -67,6 +67,27 @@ fn languages() -> std::sync::Arc<[crate::lang::Known]> {
             }
         })
         .collect()
+}
+
+/// The languages the menu's tests run in: every built-in one (each `lang/<code>.ftl`
+/// there is, so a language added is tested the day it is added) and the longer
+/// pseudo-language.
+pub(super) fn every_language() -> Vec<Texts> {
+    crate::lang::BUILTIN
+        .iter()
+        .map(|(code, _)| crate::lang::builtin(code))
+        .chain(std::iter::once(pseudo()))
+        .collect()
+}
+
+/// The three languages the golden test draws, whatever other languages there are: its
+/// hashes are of these, so that a language added changes none of them.
+pub(super) fn golden_languages() -> Vec<Texts> {
+    vec![
+        crate::lang::builtin("uk"),
+        crate::lang::builtin("en"),
+        pseudo(),
+    ]
 }
 
 /// The longer pseudo-language (see [`crate::lang::pseudo`]).
@@ -195,6 +216,7 @@ pub(super) fn sample_state() -> UiState {
         panorama_available: true,
         custom_available: false,
         curve_available: true,
+        curve_own: false,
         keyboard_available: true,
         keyboard_tracking: false,
         keyboard_follows: false,

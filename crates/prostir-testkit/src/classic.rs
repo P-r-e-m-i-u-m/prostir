@@ -8,7 +8,9 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use prostir_proto::link::{Closer, Link, LinkInfo, PeerInfo, RecordReceiver, RecordSender, Via};
+use prostir_proto::link::{
+    Class, Closer, Link, LinkInfo, PeerInfo, RecordReceiver, RecordSender, Via,
+};
 use snow::TransportState;
 
 const NOISE: &str = "Noise_XX_25519_AESGCM_BLAKE2s";
@@ -47,11 +49,18 @@ impl Default for ClassicHeadset {
 
 impl ClassicHeadset {
     pub fn new() -> Self {
-        let pair = snow::Builder::new(NOISE.parse().expect("the suite"))
-            .generate_keypair()
-            .expect("a key pair");
+        let Ok(suite) = NOISE.parse() else {
+            unreachable!("{NOISE} is a suite snow knows");
+        };
+        let pair = match snow::Builder::new(suite).generate_keypair() {
+            Ok(pair) => pair,
+            Err(why) => panic!("no key pair for the fake headset: {why}"),
+        };
+        let Ok(public) = pair.public.try_into() else {
+            unreachable!("a public key of {NOISE} is 32 bytes");
+        };
         Self {
-            public: pair.public.try_into().expect("32 bytes"),
+            public,
             private: pair.private,
         }
     }
@@ -87,7 +96,7 @@ impl ClassicHeadset {
         Ok(Link {
             sender: Box::new(Half {
                 stream: stream.try_clone()?,
-                keys: keys.clone(),
+                keys: Arc::clone(&keys),
                 plain: Vec::new(),
             }),
             receiver: Box::new(Half {
@@ -113,7 +122,7 @@ struct Half {
 }
 
 impl RecordSender for Half {
-    fn send(&mut self, parts: &[&[u8]]) -> io::Result<()> {
+    fn send(&mut self, _lane: u8, _class: Class, parts: &[&[u8]]) -> io::Result<()> {
         let plain = parts.concat();
         let mut sealed = vec![0u8; plain.len() + 16];
         let n = self

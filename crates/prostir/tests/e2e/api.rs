@@ -481,7 +481,7 @@ fn ctl_watch_sees_the_headset() {
     let _ = watch.wait();
 }
 
-/// A guest (a headset its line in `settings.txt` makes one) is someone else's
+/// A guest (a headset its line in `headsets.txt` makes one) is someone else's
 /// headset: with only a guest connected, commands from the PC are refused, while
 /// the PC's own settings still change.
 #[test]
@@ -490,7 +490,8 @@ fn a_guest_takes_no_commands_from_the_pc() {
     dir.save_monitors(TWO_MONITORS);
     let mut keys = dir.pair();
     let key = prostir_proto::secure::to_hex(&keys.identity.public);
-    dir.save_settings(&format!("access {key} guest input\n"));
+    dir.save_settings("");
+    dir.add_to_headsets(&format!("access {key} guest input\n"));
     let pc = Pc::start(&dir, &Options::default());
     let mut headset = connect(&pc, &mut keys);
     headset
@@ -768,7 +769,7 @@ const PLACE_WAIT: Duration = Duration::from_secs(4);
 
 /// A session whose headset placed its two monitors (640x360 and 480x272 side by side,
 /// tops level), the local API showing both on the desktop; with the
-/// arrangement sent.
+/// arrangement sent and taken by the PC.
 fn placed_session(
     name: &str,
 ) -> Option<(
@@ -786,9 +787,17 @@ fn placed_session(
     let entries = vec![at(order[0], 320, 180), at(order[1], 880, 136)];
     headset
         .send(&ClientMsg::Arrange {
+            seq: 1,
             rows: vec![Row {
                 entries: entries.clone(),
             }],
+        })
+        .unwrap();
+    // Taken, not only sent: the PC's own layout already shows both on the desktop, and
+    // a monitor added before the PC took the arrangement has no headset to wait for.
+    headset
+        .wait(SOON, "the arrangement taken", |v| {
+            v.pc.displays.as_ref().is_some_and(|d| d.arranged >= 1)
         })
         .unwrap();
     let started = Instant::now();
@@ -867,6 +876,7 @@ fn a_monitor_added_from_the_pc_shows_where_the_headset_puts_it() {
     entries.insert(0, at(DisplayId(new), 320, -180));
     headset
         .send(&ClientMsg::Arrange {
+            seq: 2,
             rows: vec![
                 Row {
                     entries: vec![entries[0]],
@@ -973,6 +983,146 @@ fn a_monitor_being_placed_shows_once_the_headset_left() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// A session whose headset says what the headset app says it can do
+/// (`headset_caps` in `prostir-client/src/caps.rs`, no feature 80) and has sent no arrangement yet, as
+/// before its arrangement held still: the PC laid its two monitors out itself, the
+/// local API shows both on the desktop. The monitors in the order of the rows.
+fn arranging_session(
+    name: &str,
+) -> Option<(
+    TestDir,
+    Pc,
+    prostir_testkit::FakeHeadset,
+    Connection,
+    Vec<prostir_proto::state::DisplayId>,
+)> {
+    use prostir_testkit::FakeHeadset;
+    let dir = TestDir::new(name);
+    dir.save_monitors(TWO_MONITORS);
+    let mut keys = dir.pair();
+    let pc = Pc::start(&dir, &Options::default());
+    let bus = pc.bus.as_ref()?.connect();
+    use prostir_proto::state::caps::headset;
+    let mut state = FakeHeadset::state();
+    if let Some(caps) = state.caps.as_mut() {
+        caps.features = vec![
+            headset::PHYSICAL,
+            headset::WINDOWS,
+            headset::COMMANDS,
+            headset::MIC,
+            headset::GAZE,
+            headset::CURSOR,
+            // The app names these two only on some systems: `VOLUME` is kept, as this
+            // fake keeps a volume, `ROWS_UP` left out, as nothing here reads rows.
+            headset::VOLUME,
+        ];
+    }
+    let mut headset = FakeHeadset::connect_saying(pc.addr, &mut keys, &state)
+        .unwrap_or_else(|e| panic!("connecting: {e}"));
+    headset
+        .wait(START, "every monitor showing", View::all_monitors_show)
+        .unwrap();
+    let started = Instant::now();
+    loop {
+        let (_, state) = get_state(&bus);
+        if state.displays.iter().all(|d| d.desk.is_some()) {
+            break;
+        }
+        assert!(started.elapsed() < SOON, "not placed: {:?}", state.displays);
+        headset.take_for(Duration::from_millis(50)).unwrap();
+    }
+    assert_eq!(
+        headset.view().pc.displays.as_ref().map(|d| d.arranged),
+        Some(0)
+    );
+    let order = headset.view().order();
+    Some((dir, pc, headset, bus, order))
+}
+
+/// A monitor added from the PC before the headset sent its first arrangement: the
+/// headset places it too, so the local API shows it nowhere until the desktop was
+/// laid out with the headset's place, never at the stand-in place the PC gave it.
+#[test]
+fn a_monitor_added_before_the_first_arrangement_shows_where_the_headset_puts_it() {
+    use prostir_proto::ClientMsg;
+    use prostir_proto::state::{DisplayId, Row};
+    let Some((_dir, mut pc, mut headset, bus, order)) = arranging_session("api-adding-first")
+    else {
+        return;
+    };
+    let changes = state_changes(&bus);
+    let before = pc.count_log("fake desktop: placed");
+    let new = add_monitor(&bus);
+    // Made, streaming and laid out by the PC: still nowhere in the API.
+    headset
+        .wait(START, "the new monitor showing", View::all_monitors_show)
+        .unwrap();
+    pc.wait_log_after(SOON, "fake desktop: placed", before);
+    headset.take_for(Duration::from_millis(300)).unwrap();
+    let (_, state) = get_state(&bus);
+    let d = state.display(new).unwrap();
+    assert_eq!((d.desk, d.placing), (None, true));
+    // The headset's first arrangement puts it over the first one.
+    headset
+        .send(&ClientMsg::Arrange {
+            seq: 1,
+            rows: vec![
+                Row {
+                    entries: vec![at(DisplayId(new), 320, -180)],
+                },
+                Row {
+                    entries: vec![at(order[0], 320, 180), at(order[1], 880, 136)],
+                },
+            ],
+        })
+        .unwrap();
+    let started = Instant::now();
+    let (r, state) = loop {
+        let (_, state) = get_state(&bus);
+        if let Some(r) = state.display(new).and_then(|d| d.desk) {
+            break (r, state);
+        }
+        assert!(started.elapsed() < SOON, "never on the desktop");
+        headset.take_for(Duration::from_millis(20)).unwrap();
+    };
+    let under = state.display(order[0].0).unwrap().desk.unwrap();
+    assert!(r.y + r.h as i32 <= under.y, "{r:?} over {under:?}");
+    headset.take_for(Duration::from_millis(500)).unwrap();
+    let (_, state) = get_state(&bus);
+    let d = state.display(new).unwrap();
+    assert_eq!((d.desk, d.placing), (Some(r), false), "it did not move");
+    let seen = places(&changes, new);
+    assert!(seen.iter().any(Option::is_none), "{seen:?}");
+    assert!(
+        seen.iter().all(|p| p.is_none_or(|p| p == r)),
+        "only where it stays: {seen:?}"
+    );
+}
+
+/// A headset that never sends an arrangement: a monitor added from the PC shows at the
+/// PC's place once the wait for the headset's ends, not before and not much later.
+#[test]
+fn a_monitor_never_arranged_shows_at_the_pcs_place_after_the_wait() {
+    let Some((_dir, _pc, mut headset, bus, _)) = arranging_session("api-adding-never") else {
+        return;
+    };
+    let added = Instant::now();
+    let new = add_monitor(&bus);
+    let after = loop {
+        let (_, state) = get_state(&bus);
+        if state.display(new).and_then(|d| d.desk).is_some() {
+            break added.elapsed();
+        }
+        assert!(added.elapsed() < START, "never on the desktop");
+        headset.take_for(Duration::from_millis(20)).unwrap();
+    };
+    assert!(
+        after >= PLACE_WAIT - Duration::from_millis(200)
+            && after < PLACE_WAIT + Duration::from_secs(1),
+        "shown after {after:?}"
+    );
 }
 
 /// The volume set in the settings window: the headset's sound device goes there, the
@@ -1090,7 +1240,7 @@ fn a_scale_that_could_not_be_set_is_not_taken() {
 /// the set kept for next time have it, and the monitor's output stays as it is.
 #[test]
 fn a_scale_given_on_the_desktop_is_taken() {
-    let (dir, pc, _keys, _headset) = session("api-outside-scale", &Options::default());
+    let (dir, mut pc, _keys, _headset) = session("api-outside-scale", &Options::default());
     let Some(bus) = &pc.bus else {
         return;
     };
@@ -1108,7 +1258,10 @@ fn a_scale_given_on_the_desktop_is_taken() {
         std::thread::sleep(Duration::from_millis(50));
     };
     assert_eq!(a.mode.scale, 100);
-    let made = pc.count_log(&format!("fake desktop: created {}", a.output));
+    // It may run before the line of its making is read.
+    let created = format!("fake desktop: created {}", a.output);
+    pc.wait_log(SOON, &created);
+    let made = pc.count_log(&created);
     pc.desktop(&format!("scale {} 150", a.output));
     let want = (
         (f64::from(a.mode.w) / 1.5).round() as u32,
@@ -1336,8 +1489,9 @@ fn a_failed_monitor_is_tried_again() {
         !why.contains(&failed.name),
         "named once, by the window: {why}"
     );
+    // It may stand failed before the line of its last try is read.
+    pc.wait_log(SOON, "fake monitor 2 is broken");
     let tries = pc.count_log("fake monitor 2 is broken");
-    assert!(tries > 0);
     let request = format!(r#"{{"request":"retry_monitor","id":{}}}"#, failed.id);
     call(&bus, "Call", &(request.as_str(),)).unwrap();
     pc.wait_log_after(SOON, "fake monitor 2 is broken", tries);
@@ -1443,9 +1597,11 @@ fn when_each_headset_was_seen() {
         std::thread::sleep(Duration::from_millis(50));
     }
     pc.quit();
+    // When it was seen is kept with it, and nothing of the other.
     let saved = dir.saved("headsets.txt");
-    assert!(
-        saved.starts_with("seen ") && saved.lines().count() == 1,
+    assert_eq!(
+        saved.lines().filter(|l| l.starts_with("seen ")).count(),
+        1,
         "{saved}"
     );
 }

@@ -119,6 +119,8 @@ pub struct PairingView {
     pub typed: String,
     /// The last attempt's codes did not match.
     pub failed: bool,
+    /// Another headset pairs with the PC now: this one dials it again by itself.
+    pub busy: bool,
 }
 
 /// Why the headset asks whether to pair with a PC.
@@ -208,6 +210,9 @@ pub struct UiState {
     /// The user put a `background.jpg/png` on the headset.
     pub custom_available: bool,
     pub curve_available: bool,
+    /// At least one monitor has a bend of its own (made with its handle): the Curve
+    /// choice does not say how the monitors are, and the menu shows "Custom".
+    pub curve_own: bool,
     /// The headset can show a passthrough window onto the keyboard.
     pub keyboard_available: bool,
     /// The headset tracks the person's keyboard: the window settles over it.

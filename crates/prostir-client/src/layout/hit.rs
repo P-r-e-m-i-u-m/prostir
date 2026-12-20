@@ -2,6 +2,7 @@
 
 use glam::{Quat, Vec2, Vec3};
 use prostir_layout::m;
+use prostir_layout::space::{Bend, FLATTEST_ARC};
 
 use super::Placement;
 
@@ -28,8 +29,9 @@ pub fn hit(ray: Ray, p: &Placement, height: f32) -> Option<(f32, Vec2)> {
         .then_some((t, Vec2::new(local.x, local.y)))
 }
 
-/// A curved monitor: the part of a cylinder (axis along the monitor's up) whose
-/// chord is the flat monitor, so curved neighbours still meet edge to edge.
+/// A curved monitor: the part of a cylinder (axis along the monitor's up) the picture
+/// is laid along, as long as it is wide, its middle where the monitor is placed (see
+/// `space::Face::shown`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cylinder {
     /// Centre of the cylinder; the visible arc lies along its rotation's -Z.
@@ -39,15 +41,16 @@ pub struct Cylinder {
 }
 
 impl Cylinder {
-    pub fn new(p: &Placement, radius: f32) -> Self {
-        let half = p.width / 2.0;
-        let radius = prostir_layout::space::arc_radius(p.width, radius);
-        let normal = p.rotation * Vec3::Z;
-        Self {
-            center: p.position + normal * (radius * radius - half * half).sqrt(),
+    /// The cylinder of a monitor placed at `p`, curved as `bend` says; none where it is
+    /// drawn flat (its arc too short to be one).
+    pub fn of(p: &Placement, bend: Option<Bend>) -> Option<Self> {
+        let bend = bend.filter(|b| b.angle(p.width) >= FLATTEST_ARC)?;
+        let radius = bend.radius(p.width);
+        Some(Self {
+            center: p.position + p.rotation * Vec3::Z * radius,
             radius,
-            central_angle: 2.0 * m::asin(half / radius),
-        }
+            central_angle: bend.angle(p.width),
+        })
     }
 
     /// Arc length, i.e. how wide the image is laid out on the cylinder.
@@ -67,8 +70,8 @@ pub struct Hit {
     pub normal: Vec3,
 }
 
-pub fn hit_surface(ray: Ray, p: &Placement, height: f32, curve_radius: Option<f32>) -> Option<Hit> {
-    let Some(radius) = curve_radius else {
+pub fn hit_surface(ray: Ray, p: &Placement, height: f32, bend: Option<Bend>) -> Option<Hit> {
+    let Some(c) = Cylinder::of(p, bend) else {
         let (t, local) = hit(ray, p, height)?;
         return Some(Hit {
             t,
@@ -77,7 +80,6 @@ pub fn hit_surface(ray: Ray, p: &Placement, height: f32, curve_radius: Option<f3
             normal: p.rotation * Vec3::Z,
         });
     };
-    let c = Cylinder::new(p, radius);
     let inv = p.rotation.inverse();
     let o = inv * (ray.origin - c.center);
     let d = inv * ray.dir;
@@ -126,11 +128,11 @@ pub struct Against {
     pub normal: Vec3,
 }
 
-/// Where `at` is against the monitor at `p`, `height` high, on a cylinder of
-/// `curve_radius` (none: flat); `None` beside it (not over its surface).
-pub fn against(p: &Placement, height: f32, curve_radius: Option<f32>, at: Vec3) -> Option<Against> {
+/// Where `at` is against the monitor at `p`, `height` high, curved as `bend` says
+/// (none: flat); `None` beside it (not over its surface).
+pub fn against(p: &Placement, height: f32, bend: Option<Bend>, at: Vec3) -> Option<Against> {
     let inv = p.rotation.inverse();
-    match curve_radius {
+    match Cylinder::of(p, bend) {
         None => {
             let l = inv * (at - p.position);
             let normal = p.rotation * Vec3::Z;
@@ -141,8 +143,7 @@ pub fn against(p: &Placement, height: f32, curve_radius: Option<f32>, at: Vec3) 
                 normal,
             })
         }
-        Some(radius) => {
-            let c = Cylinder::new(p, radius);
+        Some(c) => {
             let q = inv * (at - c.center);
             let r = m::hypot(q.x, q.z).max(1e-4);
             let angle = m::atan2(q.x, -q.z);
@@ -162,14 +163,11 @@ pub fn against(p: &Placement, height: f32, curve_radius: Option<f32>, at: Vec3) 
 
 /// Where `local` (a hit's flat-equivalent point) lies across the image: 0..=1 from
 /// the top left. On a curve the image is laid out along the arc.
-pub fn image_uv(p: &Placement, height: f32, curve_radius: Option<f32>, local: Vec2) -> Vec2 {
+pub fn image_uv(p: &Placement, height: f32, bend: Option<Bend>, local: Vec2) -> Vec2 {
     let v = 0.5 - local.y / height;
-    let u = match curve_radius {
+    let u = match Cylinder::of(p, bend) {
         None => local.x / p.width + 0.5,
-        Some(radius) => {
-            let c = Cylinder::new(p, radius);
-            m::asin((local.x / c.radius).clamp(-1.0, 1.0)) / c.central_angle + 0.5
-        }
+        Some(c) => m::asin((local.x / c.radius).clamp(-1.0, 1.0)) / c.central_angle + 0.5,
     };
     Vec2::new(u.clamp(0.0, 1.0), v.clamp(0.0, 1.0))
 }
@@ -178,20 +176,14 @@ pub fn image_uv(p: &Placement, height: f32, curve_radius: Option<f32>, local: Ve
 /// surface (the reverse of [`image_uv`]), and how the surface turns there: its
 /// rotation's Z out of the surface, Y up the monitor. On a curve, the plane that
 /// touches the cylinder there.
-pub fn image_frame(
-    p: &Placement,
-    height: f32,
-    curve_radius: Option<f32>,
-    uv: Vec2,
-) -> (Vec3, Quat) {
+pub fn image_frame(p: &Placement, height: f32, bend: Option<Bend>, uv: Vec2) -> (Vec3, Quat) {
     let y = (0.5 - uv.y) * height;
-    match curve_radius {
+    match Cylinder::of(p, bend) {
         None => (
             p.position + p.rotation * Vec3::new((uv.x - 0.5) * p.width, y, 0.0),
             p.rotation,
         ),
-        Some(radius) => {
-            let c = Cylinder::new(p, radius);
+        Some(c) => {
             let angle = (uv.x - 0.5) * c.central_angle;
             let q = Vec3::new(c.radius * m::sin(angle), y, -c.radius * m::cos(angle));
             // The normal there is the monitor's turned about its up by -angle.
@@ -203,31 +195,23 @@ pub fn image_frame(
     }
 }
 
-/// How wide a monitor's image is laid out, in metres: across, or along its arc.
-pub fn image_width(p: &Placement, curve_radius: Option<f32>) -> f32 {
-    match curve_radius {
-        None => p.width,
-        Some(radius) => Cylinder::new(p, radius).arc_length(),
-    }
+/// How wide a monitor's image is laid out, in metres: across, or along its arc, which
+/// is as long as the monitor is wide.
+pub fn image_width(p: &Placement) -> f32 {
+    p.width
 }
 
 /// The world point at `uv` (0..=1 from the top left) of a monitor's image, just in
 /// front of it, and the surface normal there.
-pub fn image_point(
-    p: &Placement,
-    height: f32,
-    curve_radius: Option<f32>,
-    uv: Vec2,
-) -> (Vec3, Vec3) {
+pub fn image_point(p: &Placement, height: f32, bend: Option<Bend>, uv: Vec2) -> (Vec3, Vec3) {
     let y = (0.5 - uv.y) * height;
-    match curve_radius {
+    match Cylinder::of(p, bend) {
         None => {
             let normal = p.rotation * Vec3::Z;
             let point = p.position + p.rotation * Vec3::new((uv.x - 0.5) * p.width, y, 0.0);
             (point + normal * 0.004, normal)
         }
-        Some(radius) => {
-            let c = Cylinder::new(p, radius);
+        Some(c) => {
             let angle = (uv.x - 0.5) * c.central_angle;
             let q = Vec3::new(c.radius * m::sin(angle), y, -c.radius * m::cos(angle));
             let normal = p.rotation * Vec3::new(-q.x, 0.0, -q.z).normalize();

@@ -48,10 +48,14 @@
 //!
 //! Forgetting a headset makes a new find secret: the forgotten one can no longer make a
 //! tag. A trusted headset that was off then still asks with the old secret, so the old
-//! one stays valid for it (see `pairing::FindSecrets`) until its next session gives it
+//! one stays valid for it (see `store::peers`) until its next session gives it
 //! the new one, or until it is forgotten too. A forgotten headset gains nothing from
 //! that: its tags may get an answer while the old secret lives, but the PC no longer
 //! trusts its key in the handshake.
+
+// What a peer that is not trusted yet sends is read here: no index or slice that can
+// panic (`get` and the like instead), as in prostir-proto. The tests index freely.
+#![cfg_attr(not(test), warn(clippy::indexing_slicing))]
 
 use std::collections::VecDeque;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
@@ -122,8 +126,11 @@ impl Secrets {
             if s.stale_len == STALE_KEPT {
                 break;
             }
-            if *old != current && !s.stale().contains(old) {
-                s.stale[s.stale_len] = *old;
+            if *old != current
+                && !s.stale().contains(old)
+                && let Some(slot) = s.stale.get_mut(s.stale_len)
+            {
+                *slot = *old;
                 s.stale_len += 1;
             }
         }
@@ -132,7 +139,7 @@ impl Secrets {
 
     /// The old secrets still valid.
     pub fn stale(&self) -> &[FindSecret] {
-        &self.stale[..self.stale_len]
+        self.stale.get(..self.stale_len).unwrap_or_default()
     }
 
     /// The secret `query` looks for this PC with, if it does.
@@ -171,12 +178,11 @@ pub struct HeadsetName {
 impl HeadsetName {
     /// `name`, cut at a character's edge to [`MAX_HEADSET_NAME`] bytes.
     pub fn new(name: &str) -> Self {
-        let mut end = name.len().min(MAX_HEADSET_NAME);
-        while !name.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = name.floor_char_boundary(MAX_HEADSET_NAME);
         let mut bytes = [0; MAX_HEADSET_NAME];
-        bytes[..end].copy_from_slice(&name.as_bytes()[..end]);
+        for (b, n) in bytes.iter_mut().zip(name.as_bytes().iter().take(end)) {
+            *b = *n;
+        }
         Self {
             bytes,
             len: end as u8,
@@ -184,7 +190,8 @@ impl HeadsetName {
     }
 
     pub fn as_str(&self) -> &str {
-        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or_default()
+        let bytes = self.bytes.get(..usize::from(self.len)).unwrap_or_default();
+        std::str::from_utf8(bytes).unwrap_or_default()
     }
 }
 
@@ -375,7 +382,9 @@ pub fn answer_one(
 ) -> std::io::Result<Option<Asker>> {
     let mut buf = [0u8; MAX_QUERY + 1];
     let (n, from) = socket.recv_from(&mut buf)?;
-    let Some((asker, answer)) = responder.consider(&buf[..n], from, open, Instant::now()) else {
+    let Some((asker, answer)) =
+        responder.consider(buf.get(..n).unwrap_or_default(), from, open, Instant::now())
+    else {
         return Ok(None);
     };
     if let Some(answer) = answer
@@ -426,10 +435,13 @@ pub fn spawn(
             // The addresses told to the control loop lately, and when.
             let mut told: VecDeque<(SocketAddr, Instant)> = VecDeque::with_capacity(16);
             loop {
-                let open = || Open {
-                    paired: !security.trusted.lock().unwrap().is_empty(),
-                    pairing: pairing.get(),
-                    secrets: security.find_secrets(),
+                let open = || {
+                    let trust = security.trust.now();
+                    Open {
+                        paired: trust.paired(),
+                        pairing: pairing.get(),
+                        secrets: trust.secrets(),
+                    }
                 };
 
                 let asker = match answer_one(&socket, &mut responder, open) {

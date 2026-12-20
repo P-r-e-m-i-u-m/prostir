@@ -150,7 +150,7 @@ pc-ctl-error-expected = Очікується { $what ->
 pc-ctl-error-unexpected = Несподіване { $word }
 pc-ctl-error-no-command = Немає команди { $word }
 pc-ctl-error-twice = { $word } указано двічі
-pc-ctl-error-flags = --cpu вживається з codec, --all з forget
+pc-ctl-error-flags = --cpu працює лише з codec, --all лише з forget
 # The help of `prostir ctl`: what each command does, beside the command, which stays as it is.
 pc-ctl-help-status = що зараз робить Prostir
 pc-ctl-help-watch = що відбувається, по рядку на подію, до Ctrl+C
@@ -189,6 +189,8 @@ pc-spec-out-of-range = Монітор { $w }x{ $h }@{ $scale } поза допу
 ## src/control.rs
 
 pc-control-no-headset-is-connected = Шолом не підключено
+pc-control-headsets-forgotten-not-saved-title = Сполучені шоломи не збережено
+pc-control-headsets-forgotten-not-saved = Сполучені шоломи забуто, але це ще не збережено: Prostir пробує знову, і доки не вдасться, після перезапуску їм знову довірятимуть. Перевірте, чи є місце на диску і чи можна писати в теку налаштувань
 
 ## src/main.rs
 
@@ -200,6 +202,7 @@ pc-main-port-taken = Порт { $port } зайнятий іншою програ
 # $why: what the window said
 pc-main-window-failed = Вікно налаштувань зупинилося: { $why }
 pc-main-a-monitor-or-encoder-stopped = На ПК зупинився віртуальний монітор або кодувальник
+pc-main-headsets-not-saved-at-quit = Prostir завершив роботу, не зберігши зміну в сполучених шоломах, тож після перезапуску забутому шолому можуть знову довіряти або шолом знову зможе керувати мишею й клавіатурою. Перевірте шоломи у розділі «Шоломи» вікна Prostir після наступного запуску
 
 ## src/platform/linux/tray.rs
 
@@ -218,8 +221,8 @@ pc-tray-the-desktop-does-not-respond = Стільниця не відповід�
 pc-tray-no-access-to-the-desktop = Немає доступу до стільниці: дивіться вікно налаштувань
 pc-tray-headset-microphone-no-permission = Мікрофон шолома: немає дозволу
 # $percent (Number): 0 to 100
-pc-tray-headset-battery = Заряд шолома: { $percent }%
-pc-tray-headset-battery-charging = Заряд шолома: { $percent }%, заряджається
+pc-tray-headset-battery = Заряд шолома: { $percent } %
+pc-tray-headset-battery-charging = Заряд шолома: { $percent } %, заряджається
 pc-tray-bring-the-monitors-in-front = Монітори перед собою
 pc-tray-no-limits = Без обмежень
 pc-tray-video-quality = Якість відео
@@ -280,6 +283,21 @@ pc-autostart-for-prostir-to-wait-for-the = Щоб Prostir чекав на шол
 pc-autostart-starting-with-sway = Запуск разом зі Sway
 pc-autostart-add-to-the-sway-config = Щоб Prostir чекав на шолом після входу, додайте в конфіг Sway рядок: exec prostir serve
 
+## src/platform/windows/audio.rs
+
+pc-windows-no-sound-to-the-headset-yet = У Windows звук ПК ще не передається на шолом
+pc-windows-no-microphone-yet = У Windows мікрофон шолома ще не працює
+
+## src/platform/windows/system.rs
+
+pc-windows-does-not-run-yet = Prostir ще не працює у Windows
+pc-windows-no-screenshots-yet = У Windows Prostir ще не робить знімків моніторів
+
+## src/platform/windows/watcher.rs
+
+pc-windows-no-system-holds-the-sockets = У Windows немає системної служби, яка тримала б сокети Prostir
+pc-windows-the-watcher-does-not-run-yet = У Windows спостерігач за сокетами Prostir ще не працює
+
 ## src/platform/local_api.rs
 
 pc-local-api-prostir-is-quitting = Prostir завершує роботу
@@ -311,7 +329,9 @@ pc-local-this-headset-s-volume-is-not = Гучність цього шолома
 # $which: the key or name that was asked for
 pc-local-no-paired-headset = Немає сполученого шолома: { $which }
 pc-local-several-headsets-have-this-name-give = Так названо кілька шоломів: назвіть ключем
-pc-local-access-line-mistyped = Рядок access цього шолома в settings.txt має помилку: спершу виправте його
+pc-local-access-line-mistyped = Рядок access цього шолома в headsets.txt має помилку: спершу виправте його
+pc-local-forgetting-not-saved = Шолом забуто, але це ще не збережено: Prostir пробує знову, і доки не вдасться, після перезапуску йому знову довірятимуть. Перевірте, чи є місце на диску і чи можна писати в теку налаштувань
+pc-local-input-off-not-saved = Мишу й клавіатуру для цього шолома вимкнено, але це ще не збережено: Prostir пробує знову, і доки не вдасться, після перезапуску їх знову буде дозволено. Перевірте, чи є місце на диску і чи можна писати в теку налаштувань
 pc-local-the-headset-s-system-does-not = Система шолома не дозволяє записувати мікрофон
 # $pid (Number): the program's process number
 pc-local-prostir-is-already-running-pid = Prostir уже працює (процес { $pid }), але не на цій сеансовій шині: його вікно відкривається з сеансу, де його запущено
@@ -334,6 +354,7 @@ pc-pairing-someone-typed-wrong-codes-several = Хтось кілька разі�
 # $n (Number): minutes
 pc-pairing-too-many-wrong-codes-try-again = Забагато неправильних кодів. Спробуйте за { $n } хв.
 pc-pairing-another-headset-is-pairing-with-this = Інший шолом саме сполучається з цим ПК. Спробуйте за хвилину.
+pc-pairing-pairing-is-not-open-on = Сполучення на цьому ПК не відкрито. На ПК відкрийте меню Prostir і натисніть «Сполучити новий шолом», потім спробуйте ще раз.
 pc-pairing-no-code-was-typed-on-the = На ПК код не введено
 pc-pairing-the-pc-has-no-dialog-for = На ПК немає вікна для коду. Виберіть «Навпаки: код на ноутбуці, ввести тут».
 pc-pairing-headset = Шолом
@@ -360,12 +381,13 @@ pc-sessions-another-headset-is-already-connected = До ПК уже підклю
 ## src/session/mod.rs
 
 # $percent (Number): 0 to 100
-pc-session-headset-battery = Заряд шолома: { $percent }%.
+pc-session-headset-battery = Заряд шолома: { $percent } %.
 pc-session-the-headset-battery-is-low = Шолом скоро розрядиться
 pc-session-the-headset-takes-no-commands = Шолом не виконує команд
 pc-session-the-headset-does-not-answer = Шолом не відповідає
 pc-session-the-headset-disconnected = Шолом відключився
 pc-session-the-desktop-does-not-respond = Стільниця не відповідає
+pc-deskside-the-desktop-worker-stopped = Робота Prostir зі стільницею на ПК зупинилася: монітори зникли, доки Prostir не запуститься знову
 
 ## src/input/mod.rs
 
@@ -391,7 +413,7 @@ pc-errors-the-pc-cannot-do-this = ПК цього не вміє
 pc-errors-this-headset-is-not-allowed-to = Цьому шолому це не дозволено
 pc-errors-no-such-display = Такого екрана немає
 # $w, $h (Number): the size in pixels, $scale (Number): the scale in percent
-pc-errors-the-pc-does-not-make-a = ПК не створює монітор { $w }x{ $h } { $scale }%
+pc-errors-the-pc-does-not-make-a = ПК не створює монітор { $w }x{ $h } { $scale } %
 pc-errors-the-last-monitor-cannot-be-removed = Останній монітор прибрати не можна
 pc-errors-no-active-window-on-the-pc = Немає активного вікна на ПК
 pc-errors-the-pc-s-desktop-did-not = Стільниця ПК цього не зробила
@@ -566,7 +588,7 @@ window-ov-counting-desc = Раз на день один запит, що каж�
 ## Питання про підрахунок, поки немає відповіді
 
 window-count-ask-title = Рахувати цей ПК серед користувачів Prostir?
-window-count-ask-body = Prostir безкоштовний і без реклами. Число ПК, на яких він працює, це єдиний спосіб зрозуміти, чи варто розвивати його далі. Надсилається лише дата, раз на день (і один раз, що Prostir встановлено), без жодних даних про вас.
+window-count-ask-body = Prostir безкоштовний і без реклами. Число ПК, на яких він працює, це єдиний спосіб зрозуміти, чи варто розвивати його далі. Раз на день надсилається лише дата і більше нічого; перший раз ще й повідомлення, що Prostir встановлено. Нічого про вас не надсилається.
 window-count-ask-later = Через сервіс GoatCounter. Без відповіді «Так» нічого не надсилається. Змінити відповідь можна будь-коли на сторінці «Огляд» або в треї.
 window-count-ask-yes = Так
 window-count-ask-no = Ні
@@ -663,12 +685,12 @@ window-mon-selected = Вибраний монітор
 window-mon-none = Виберіть монітор на карті.
 window-mon-size = { $w } × { $h }
 window-mon-size-scaled = { $w } × { $h }, масштаб { $scale } %
-window-mon-size-at-scale = { $w } × { $h } · { $scale } %
+window-mon-size-at-scale = { $w } × { $h } · { $scale } %
 window-mon-scale = Масштаб
 window-mon-scale-auto-desc = Поки шолом підключено, він обирає масштаб за тим, наскільки великим показує монітор.
 window-mon-scale-percent = Масштаб, %
 window-mon-scale-auto = Авто
-window-mon-scale-auto-at = Авто, { $scale } %
+window-mon-scale-auto-at = Авто, { $scale } %
 window-mon-main = Головний монітор
 window-mon-main-desc = Тут панель і нові вікна.
 window-mon-remove = Прибрати монітор
@@ -681,7 +703,7 @@ window-mon-pc-screen = Екран ПК
 window-mon-add = Додати монітор
 window-mon-add-desc = Новий монітор з'явиться поруч з іншими.
 window-mon-placing = { $name }: розставляється…
-window-mon-add-full = Більше моніторів не вміщається: у шоломі вже { $max }.
+window-mon-add-full = Досягнуто ліміту. Моніторів у шоломі: { $max }.
 window-mon-add-offline = Монітор з'явиться в шоломі, коли той підключиться.
 window-mon-failed = Не додано: { $reason }
 window-mon-kept = Чекають на шолом
@@ -704,8 +726,16 @@ window-hs-input-ask = { $name } хоче керувати мишею й клав
 window-hs-input-allow = Дозволити
 window-hs-input-later = Не зараз
 window-ago-now = щойно
-window-ago-minutes = { $n } хв тому
-window-ago-hours = { $n } год тому
+window-ago-minutes = { $n ->
+    [one] { $n } хв тому
+    [few] { $n } хв тому
+   *[many] { $n } хв тому
+}
+window-ago-hours = { $n ->
+    [one] { $n } год тому
+    [few] { $n } год тому
+   *[many] { $n } год тому
+}
 window-ago-days = { $n ->
     [one] { $n } день тому
     [few] { $n } дні тому
@@ -741,6 +771,8 @@ window-pair-code = Код із шолома
 window-pair-go = Сполучити
 window-pair-checking = Перевірка коду
 window-pair-stop = Зупинити сполучення
+window-pair-attempt = { $name } зараз сполучається.
+window-pair-stop-attempt = Зупинити цю спробу
 window-pair-wrong = Код не підійшов. Перевірте цифри на шоломі й введіть ще раз.
 window-pair-done = { $name } сполучено. Далі він підключатиметься сам.
 window-pair-expired = Час сполучення минув. Відкрийте його знову, коли шолом буде поруч.
@@ -806,6 +838,8 @@ window-look-palette-graphite = Нейтральна
 window-look-palette-desc = Prostir має відтінок синього. Нейтральна лише сіра, тож нічого не відтінює монітори.
 window-look-lang = Мова
 window-look-lang-more = Інші мови: покладіть файл .ftl у { $dir }
+# $names (String): the people who translated the language, separated by commas
+window-look-lang-credit = Переклад: { $names }
 window-look-local = Prostir не запущено: вибір діє, поки відкрите це вікно.
 window-look-file = Файл теми
 window-look-file-ok = Застосовано. Зміни у файлі видно одразу, перезапуск не потрібен.
@@ -860,8 +894,6 @@ window-notice-close = Закрити повідомлення
 
 headset-off = Вимкнено
 headset-on = Увімкнено
-headset-no = Ні
-headset-yes = Так
 headset-show = Показувати
 headset-hide = Сховати
 headset-cancel = Скасувати
@@ -870,7 +902,7 @@ headset-menu = Меню
 headset-focus = Фокус
 headset-cinema = Кінотеатр
 headset-line-up = Вирівняти
-headset-percent = { $value } %
+headset-percent = { $value } %
 
 ## Заголовок і вкладки
 
@@ -889,8 +921,8 @@ headset-tab-settings = Налаштування
 headset-wrist-in-front = Перед собою
 headset-wrist-mouse = Де миша?
 headset-wrist-screenshot = Знімок
-headset-battery-level = { $percent } %
-headset-battery-charging = { $percent } % · заряджається
+headset-battery-level = { $percent } %
+headset-battery-charging = { $percent } % · заряджається
 
 ## До ПК: привітання і знайдені ПК
 
@@ -900,8 +932,8 @@ headset-welcome-install = Встановіть Prostir на ПК
 headset-welcome-start = Запустіть його
 headset-welcome-start-note = У треї з'явиться іконка Prostir.
 headset-welcome-finds = Шолом знайде ПК сам
-headset-welcome-finds-wifi = У тій самій мережі Wi‑Fi.
-headset-welcome-finds-wifi-usb = У тій самій мережі Wi‑Fi або через кабель USB.
+headset-welcome-finds-wifi = У тій самій мережі Wi-Fi.
+headset-welcome-finds-wifi-usb = У тій самій мережі Wi-Fi або через кабель USB.
 headset-connect-searching = Шукаю ПК у мережі…
 headset-connect-found = Знайдено
 headset-found-cable = кабель
@@ -923,6 +955,7 @@ headset-key-done = Готово
 
 headset-pairing-with = Сполучення з { $pc }
 headset-pairing-failed = Код не підійшов. Спробуйте ще раз
+headset-pairing-busy = Інший шолом саме сполучається з цим ПК. Спроба повториться за мить.
 headset-pairing-type-on-pc = Введіть цей код у віконці Prostir на ПК:
 headset-pairing-once = Це потрібно лише один раз для кожного ПК.
 headset-pairing-other-way-type-here = Навпаки: код на ПК, ввести тут
@@ -959,6 +992,8 @@ headset-intro-menu = Меню
 headset-intro-menu-text = Кругла кнопка під головним монітором або кнопка меню чи X на лівому контролері.
 headset-intro-move = Перенести монітор
 headset-intro-move-text = Тримайте grip і наводьте. Руками: щипок і тримати пів секунди.
+headset-intro-mouse = Миша рукою
+headset-intro-mouse-text = Долоня ребром, як тримаєте кружку: рука керує мишею. Долоня донизу: рука відпочиває, промінь не з'являється.
 headset-intro-line-up = Вирівняти
 headset-intro-line-up-text = Кнопка A прибирає шви між моніторами. Відпущений біля іншого монітор пристає сам.
 headset-intro-finger = Пальцем
@@ -1032,6 +1067,7 @@ headset-curve = Вигин
 headset-curve-flat = Без вигину
 headset-curve-gentle = Легкий
 headset-curve-strong = Сильний
+headset-curve-custom = Свій
 headset-follow-head = Слідом за головою
 headset-magnet = Прилипання
 headset-drag = Тягнути
@@ -1102,6 +1138,10 @@ headset-hands-use = І керувати
 headset-gaze-mouse = Миша за поглядом
 headset-gaze-mouse-note = Подивились на інший монітор: миша переходить туди.
 headset-gaze-mouse-unavailable = Цей ПК не дає переміщати мишу.
+headset-mouse-hand = Рука для миші
+headset-mouse-hand-left = Ліва
+headset-mouse-hand-right = Права
+headset-mouse-hand-both = Обидві
 headset-menu-size = Розмір меню
 headset-menu-size-normal = Звичайний
 headset-menu-size-large = Великий
@@ -1166,7 +1206,8 @@ headset-streams-at-most = На цьому шоломі разом щонайбі
 }
 headset-add-limit-together = До { $count } { $count ->
     [one] монітора чи екрана ПК
-   *[other] моніторів і екранів ПК
+    [few] моніторів і екранів ПК
+   *[many] моніторів і екранів ПК
 }
 headset-paired-pcs = Сполучені ПК
 headset-paired-none = Немає
@@ -1182,6 +1223,8 @@ headset-hint-rest = Долоня донизу: рука в спокої й не 
 headset-hint-controller = Контролер: курок натискає, grip переносить
 headset-hint-stick = Стік, поки тримаєте: відстань і розмір. A: вирівняти
 headset-help-show-tips = Показати підказки знову
+# $names (String): the people who translated the language, separated by commas
+headset-help-translators = Переклад: { $names }
 
 ## Біля моніторів
 
@@ -1219,7 +1262,7 @@ headset-video-stopped = декодер відео зупинився
 headset-video-undecodable = шолом не зміг декодувати цю картинку
 headset-video-not-shown = Не показано: { $reason }
 headset-video-failed = { $name } не показано: { $reason }
-headset-error-not-ip = «{ $typed }»: не IP-адреса
+headset-error-not-ip = «{ $typed }» не є IP-адресою
 headset-error-save-settings = Не вдалося зберегти налаштування: { $error }
 headset-error-save-desk = Не вдалося зберегти розстановку: { $error }
 headset-error-save-profiles = Не вдалося зберегти профілі: { $error }

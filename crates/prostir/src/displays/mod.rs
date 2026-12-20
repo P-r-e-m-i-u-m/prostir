@@ -23,22 +23,26 @@ use crate::events::EventSink;
 use crate::platform::audio::{self, MicIn};
 use crate::platform::sound::{MicAvailability, OutputDevice, Route, SoundStatus};
 use crate::platform::{
-    DesktopCaps, MonitorSpec, OutputKey, PhysicalDisplay, Scales, Sides, Spot, WindowList,
+    DesktopCaps, MonitorSpec, OutputKey, PhysicalDisplay, Scales, Sides, WindowList,
 };
-use crate::router::Router;
+use crate::priority::Priority;
+use crate::router::{Router, Routes};
 use crate::screen::{Screen, ScreenId, ScreenKind, ScreenState};
+use crate::starved::STARVED;
 use crate::store::{LEGACY_LAPTOP, Physical, PhysicalKey, SavedScreens, Settings};
 use crate::worker::sound::{Sound, SoundDone, SoundWanted};
 use crate::worker::{self, Desk, Done, Job, JobId, Layout, Primary, Wanted, WantedScreen, What};
 
 mod arrange;
 mod encoding;
+mod keyframes;
 mod parts;
 mod physical;
 mod placing;
+mod reports;
 mod sound;
 
-pub use sound::MicTap;
+pub use sound::{MicTap, MicWriter};
 mod windows;
 
 use encoding::too_big_why;
@@ -92,7 +96,7 @@ pub struct OutputEncoding {
     /// `Router::slowed`).
     pub slowed: bool,
     /// What its encoder made in the last window of the router's report.
-    pub stats: Option<crate::router::StreamStats>,
+    pub stats: Option<crate::stats::StreamStats>,
 }
 
 /// A screen that did not change for this long gets one keyframe (see
@@ -108,10 +112,6 @@ const STILL: Duration = Duration::from_secs(3);
 /// good as one with a constant quantiser of 10: measured on 2560x1440 text at 33
 /// Mbit/s, from 34 to 53 dB (PSNR of the text), 3 s sooner than before.
 const STILL_EARLY: Duration = Duration::from_millis(650);
-
-/// A headset that waited this long for a fresh picture of a stream that sent nothing
-/// meanwhile gets it from the stream starting over.
-const STARVED: Duration = Duration::from_secs(3);
 
 /// What the desktop's worker found when it connected.
 struct Facts {
@@ -174,15 +174,26 @@ pub struct Displays {
     /// The main headset of these sessions sent where the monitors stand: it places a
     /// monitor added later itself.
     headset_places: bool,
+    /// The main headset is on the head (see `Session::places_monitors`): it places a
+    /// monitor added now itself, also before it sent where the monitors stand for the
+    /// first time.
+    main_places: bool,
     /// When each display of the PC was last connected, in seconds since 1970 (0: not
     /// known), to forget the least recently seen of those not connected.
     physical_seen: BTreeMap<ScreenId, u64>,
     /// The monitors whose scale the main headset chooses ("Auto"): only virtual
     /// monitors, never a display of the PC or a window panel.
     auto: std::collections::BTreeSet<ScreenId>,
-    /// Displays larger than the headset decodes (see [`Displays::stop_too_big`]): the
+    /// Displays larger than the headset decodes (see [`Displays::too_big`]): the
     /// size and codec they did not fit in, until a headset or codec they fit.
     too_big: BTreeMap<ScreenId, ((u32, u32), Codec)>,
+    /// What the headset of each session decodes (see `crate::too_big`).
+    fits: crate::too_big::Fits,
+    /// The streams started over for a headset that waited in vain for a fresh picture
+    /// (see [`Displays::restart_starved`]).
+    starved: crate::starved::Starved,
+    /// The report of what the streams sent (see `displays/reports.rs`).
+    reports: crate::stats::Reports,
     /// The settings as last applied from the store (see [`Displays::apply`]).
     settings: Settings,
     /// Where the PC's sound goes to the headset, while it does (the sound thread
@@ -207,6 +218,9 @@ pub struct Displays {
     /// Follows the sound system while sound or the microphone is there; its changes
     /// go to `sound_to` (the control loop).
     sound_events: Option<audio::Watcher>,
+    /// A watcher was started again after its thread panicked (see
+    /// [`Displays::sound_watch_ended`]): not a second time.
+    sound_watch_restarted: bool,
     sound_to: Option<EventSink>,
     /// The sound as last written in the log.
     sound_logged: Option<SoundStatus>,
@@ -221,6 +235,12 @@ pub struct Displays {
     /// `encoding::NOTHING_STREAMS` ends the sessions (see [`Displays::healthy`]).
     streamed_at: Instant,
     pub router: Arc<Router>,
+    /// The route table the router was last given (see [`Displays::set_routes`]).
+    routes: Arc<Routes>,
+    /// Each headset that connected, and whether the router had its route by then
+    /// (see [`Displays::headset_connected`]), for tests.
+    #[cfg(test)]
+    connected_routed: Vec<(crate::events::SessionId, bool)>,
     cfg: EncoderConfig,
     /// Every headset with a session is connected over USB (see [`Displays::set_usb`]).
     usb: bool,
@@ -231,12 +251,39 @@ pub struct Displays {
     focus: Option<ScreenId>,
     /// What the desktop is, once the worker connected to it.
     facts: Option<Facts>,
+    /// The pointer goes apart from the pictures, as last decided for the headsets with
+    /// a session (see [`Displays::cursor_follow`]).
+    cursor_apart: bool,
+    /// Where the headsets with a session look, their "Focus" and the active monitor:
+    /// how many frames each stream gets (see [`Displays::levels_follow`]).
+    priority: Priority,
+    /// When the encoders are asked for keyframes for the headsets (see
+    /// `displays/keyframes.rs`).
+    keyframes: crate::keyframes::Keyframes,
+    /// When the levels last handed to the router change by themselves (a stream the
+    /// gaze left gets fewer frames), as they were handed (see
+    /// [`Displays::levels_in_time`]).
+    levels_next: Option<Instant>,
     /// The sound thread (after `mic`: its share of the microphone goes last).
     sound: Sound,
+    /// The sound thread was started again after it panicked (see
+    /// [`Displays::sound_broke`]): not a second time.
+    sound_restarted: bool,
     /// The input from the headsets (see `crate::input`): before the worker, so its
     /// devices go first.
     input: crate::input::Input,
+    /// Where the displays shown to the headsets are on the desktop, as the sessions'
+    /// input routes last had it (see [`Displays::input_places`]).
+    input_places: Arc<crate::input::route::Places>,
     /// The desktop's worker: dropped, it puts everything back (window panels first).
+    desk: Desk,
+}
+
+/// What [`Displays`] hands the work of the desktop, the sound and the input to.
+struct Workers {
+    router: Arc<Router>,
+    sound: Sound,
+    input: crate::input::Input,
     desk: Desk,
 }
 
@@ -251,8 +298,7 @@ impl Displays {
         manage_primary: bool,
         events: &EventSink,
     ) -> Self {
-        let router = Arc::new(Router::new());
-        router.send_events_to(events.clone());
+        let router = Arc::new(Router::with_events(events.clone()));
         let desk = Desk::start(
             worker::Start {
                 codec: settings.codec,
@@ -270,9 +316,57 @@ impl Displays {
                 move |news| {
                     events.send(crate::events::Event::Input(news));
                 },
-                move |p| router.pointing(p),
+                move |p| router.cursor().pointing(p),
             )
         };
+        Self::with_workers(
+            set,
+            settings,
+            manage_primary,
+            events,
+            Workers {
+                router,
+                sound,
+                input,
+                desk,
+            },
+        )
+    }
+
+    /// No screens and no desktop, for tests of the control loop: the workers do nothing
+    /// (the input thread has no devices until the desktop connects), so nothing of the
+    /// real desktop is touched.
+    #[cfg(test)]
+    pub(crate) fn idle(events: &EventSink) -> Self {
+        let router = Arc::new(Router::with_events(events.clone()));
+        Self::with_workers(
+            &SavedScreens::default(),
+            &Settings::default(),
+            false,
+            events,
+            Workers {
+                router,
+                sound: Sound::idle(),
+                input: crate::input::Input::start(|_| {}, |_| {}),
+                desk: Desk::idle(),
+            },
+        )
+    }
+
+    /// The screens as [`Displays::create`] makes them, with the workers it started.
+    fn with_workers(
+        set: &SavedScreens,
+        settings: &Settings,
+        manage_primary: bool,
+        events: &EventSink,
+        workers: Workers,
+    ) -> Self {
+        let Workers {
+            router,
+            sound,
+            input,
+            desk,
+        } = workers;
         let mut displays = Self {
             screens: BTreeMap::new(),
             detaching: BTreeMap::new(),
@@ -280,6 +374,7 @@ impl Displays {
             on_desk: BTreeMap::new(),
             placing: placing::Placings::default(),
             headset_places: false,
+            main_places: false,
             physical_seen: set.physical.iter().map(|(id, p)| (*id, p.seen)).collect(),
             auto: set
                 .auto
@@ -288,6 +383,9 @@ impl Displays {
                 .copied()
                 .collect(),
             too_big: BTreeMap::new(),
+            fits: crate::too_big::Fits::default(),
+            starved: crate::starved::Starved::default(),
+            reports: crate::stats::Reports::default(),
             settings: settings.clone(),
             audio: None,
             mic: None,
@@ -298,6 +396,7 @@ impl Displays {
             mic_failed: None,
             recording: false,
             sound_events: None,
+            sound_watch_restarted: false,
             sound_to: Some(events.clone()),
             sound_logged: None,
             choices: Vec::new(),
@@ -305,6 +404,9 @@ impl Displays {
             fitted_down: false,
             streamed_at: Instant::now(),
             router,
+            routes: Arc::default(),
+            #[cfg(test)]
+            connected_routed: Vec::new(),
             cfg: EncoderConfig {
                 codec: settings.codec,
                 bitrate_kbps: settings.bitrate * 1000,
@@ -318,8 +420,14 @@ impl Displays {
             manage_primary,
             focus: None,
             facts: None,
+            cursor_apart: false,
+            priority: Priority::default(),
+            keyframes: crate::keyframes::Keyframes::default(),
+            levels_next: None,
             sound,
+            sound_restarted: false,
             input,
+            input_places: Arc::default(),
             desk,
         };
         // In the order of the rows, then any the rows leave out.
@@ -390,7 +498,6 @@ impl Displays {
         self.cfg.backend = c.backend;
         self.cfg.codec = c.codec;
         self.choices = c.choices;
-        self.router.set_cursor_source(c.cursor);
         self.input.set_opener(c.input);
         self.facts = Some(Facts {
             caps: c.caps,
@@ -523,9 +630,9 @@ impl Displays {
                 primary,
             },
             wake_physical: self.physical().any(Screen::is_shown_physical),
-            // Every headset with a session draws the pointer itself (the router
-            // knows them at once; a session opening is attached before this).
-            cursor_apart: self.tells_cursor() && self.router.cursor_apart(),
+            // Every headset with a session draws the pointer itself (decided as a
+            // session opens, before this).
+            cursor_apart: self.tells_cursor() && self.cursor_apart,
         }
     }
 
@@ -652,7 +759,7 @@ impl Displays {
             Done::Settled(upto) => self.desk.settled(upto),
             // Said after everything else of this worker; the control loop looks at it
             // before this (see `Brain::desk`).
-            Done::Gone => {}
+            Done::Gone { .. } => {}
         }
         DeskNews::None
     }
@@ -708,13 +815,11 @@ impl Displays {
         }
     }
 
-    /// Housekeeping, about twice a second: logs what the streams sent now and then,
-    /// stops streams too big for every headset, starts over those a headset waits for
-    /// a picture of in vain, and has the worker look after the outputs (sizes, the
-    /// primary output, window panels, the PC's own displays).
+    /// Housekeeping, about twice a second: logs what the streams sent now and then, and
+    /// has the worker look after the outputs (sizes, the primary output, window
+    /// panels, the PC's own displays).
     pub fn tick(&mut self) {
-        self.router.report();
-        self.router.pending_keyframes();
+        self.report(Instant::now());
         self.sync_audio();
         // A way in for a recording that broke is made anew (nothing is asked), on the
         // sound thread.
@@ -722,22 +827,42 @@ impl Displays {
             self.recheck += 1;
             self.sync_audio();
         }
-        self.stop_too_big();
         if self.some_stream() {
             self.streamed_at = Instant::now();
         }
         if self.retry_due(Instant::now()) {
             self.push();
         }
-        // A fresh picture asked of a stream that then stood still never came.
-        let starved = self.router.starved(STARVED);
-        if self.streaming && !starved.is_empty() {
-            for id in &starved {
-                info!("{id}: no fresh picture came for a headset: starting its stream over");
-            }
-            self.desk.ask(Job::Fresh(starved.into_iter().collect()));
-        }
         self.desk.ask(Job::Tick);
+    }
+
+    /// When a headset will have waited [`STARVED`] in vain for a fresh picture (see
+    /// [`Displays::restart_starved`]): the control loop wakes then. None while the
+    /// encoders pause.
+    pub fn starved_due(&self) -> Option<Instant> {
+        if !self.streaming {
+            return None;
+        }
+        self.starved.due(&self.router.fresh_waits(), STARVED)
+    }
+
+    /// Starts over the streams a headset waited [`STARVED`] for a fresh picture of,
+    /// while they sent nothing (a still screen: the keyframe asked for never came);
+    /// each waits anew from now (see `crate::starved`). Called each pass; the control
+    /// loop wakes for it at [`Displays::starved_due`].
+    pub fn restart_starved(&mut self) {
+        if !self.streaming {
+            return;
+        }
+        let waits = self.router.fresh_waits();
+        let starved = self.starved.take(&waits, Instant::now(), STARVED);
+        if starved.is_empty() {
+            return;
+        }
+        for id in &starved {
+            info!("{id}: no fresh picture came for a headset: starting its stream over");
+        }
+        self.desk.ask(Job::Fresh(starved.into_iter().collect()));
     }
 
     /// Follows the settings `wanted` (as the store has them now): quality and the text
@@ -824,11 +949,16 @@ impl Displays {
         self.sync_audio();
     }
 
-    /// A headset just connected (the router is attached): every stream starts over
-    /// once, so each monitor sends its picture now, monitors kept from the last
-    /// session too (the other headsets get a keyframe of it). The encoders run from
-    /// here; [`Displays::worn`] pauses them again if no headset is worn.
-    pub fn headset_connected(&mut self) {
+    /// The headset of session `session` just connected, and the router has its route
+    /// (see [`Displays::set_routes`]): every stream starts over once, so each monitor
+    /// sends its picture now, monitors kept from the last session too (the other
+    /// headsets get a keyframe of it). The encoders run from here; [`Displays::worn`]
+    /// pauses them again if no headset is worn.
+    pub fn headset_connected(&mut self, session: crate::events::SessionId) {
+        #[cfg(test)]
+        self.connected_routed
+            .push((session, self.routes.get(session).is_some()));
+        log::debug!("session {session}: every stream starts over for its headset");
         // A new session tries every encoder again for each monitor.
         let monitors = self.monitors().map(|s| s.id).collect();
         self.desk.ask(Job::Forgive(monitors));
@@ -872,13 +1002,50 @@ impl Displays {
         self.streaming
     }
 
+    /// The route table as the sessions stand now (see `sessions::routes`): the router
+    /// gets it whole, only if it routes anything otherwise than the one it has.
+    /// Returns the streams a headset needs a fresh picture of (see
+    /// [`Router::set_routes`]).
+    pub fn set_routes(&mut self, routes: Routes) -> Vec<ScreenId> {
+        let Some(next) = routes.after(&self.routes) else {
+            return Vec::new();
+        };
+        self.routes = Arc::new(next);
+        self.router.set_routes(Arc::clone(&self.routes))
+    }
+
+    /// The same as [`Displays::set_routes`], with a fresh picture of each stream a
+    /// headset needs one of.
+    pub fn follow_routes(&mut self, routes: Routes) {
+        for id in self.set_routes(routes) {
+            self.fresh_picture(id);
+        }
+    }
+
+    /// Each headset that connected, and whether the router had its route by then.
+    #[cfg(test)]
+    pub fn connected_routed(&self) -> &[(crate::events::SessionId, bool)] {
+        &self.connected_routed
+    }
+
+    /// The route table the router was last given.
+    #[cfg(test)]
+    pub fn routes(&self) -> &Arc<Routes> {
+        &self.routes
+    }
+
+    /// What the headset of each session decodes.
+    pub fn headsets(&self) -> Vec<state::HeadsetCaps> {
+        self.fits.headsets().cloned().collect()
+    }
+
     /// A fresh picture of screen `id` as a keyframe, though nothing on it moves: the
     /// headset missed what it sent before.
     ///
     /// A stream whose picture moves and that goes to another headset already sends a
     /// keyframe with its next frame, so that headset sees no hiccup; any other starts
-    /// over to send its picture (and should a moving one stop, `tick` starts it over
-    /// all the same, see [`Router::starved`]).
+    /// over to send its picture (and should a moving one stop, it starts over all the
+    /// same at its time, see [`Displays::restart_starved`]).
     pub fn fresh_picture(&mut self, id: ScreenId) {
         if !self.streaming || !self.screens.get(&id).is_some_and(|s| s.encoding.is_some()) {
             return;

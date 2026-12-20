@@ -1,7 +1,10 @@
 //! What the window tests share: a window on the mock service, and clicking its
 //! controls the way a person would.
 
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "each test binary that includes this module uses only some of its helpers"
+)]
 
 use eframe::egui::{self, Role};
 use egui_kittest::Harness;
@@ -41,6 +44,8 @@ pub struct Setup {
     pub threaded: bool,
     /// What Prostir and a second start ask of the window.
     pub presented: Option<Presented>,
+    /// Folders of dropped-in language files.
+    pub lang_dirs: Vec<PathBuf>,
 }
 
 impl Default for Setup {
@@ -56,6 +61,7 @@ impl Default for Setup {
             size: SIZE,
             threaded: false,
             presented: None,
+            lang_dirs: Vec::new(),
         }
     }
 }
@@ -79,7 +85,7 @@ pub fn window(mock: Mock, setup: Setup) -> (Harness<'static, App>, MockHandle) {
                 client: Box::new(mock),
                 threaded: setup.threaded,
                 theme_file: Some(setup.theme_file),
-                lang_dirs: Some(Vec::new()),
+                lang_dirs: Some(setup.lang_dirs),
                 language: Some(setup.language.into()),
                 system: SystemScheme::default(),
                 start: Box::new(move || {

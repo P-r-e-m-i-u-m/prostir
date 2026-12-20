@@ -24,7 +24,7 @@
 //! not show correctly until a font and shaping of its own come (after 0.2.0). The
 //! menu's tests list every character the font lacks.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -292,12 +292,15 @@ struct Loaded {
     lang: Lang,
     strings: prostir_lang::Strings,
     /// Every message of English's formatted once, in this language.
-    plain: HashMap<String, String>,
+    plain: BTreeMap<String, String>,
     calendar: Calendar,
     fixed: Arc<Fixed>,
     /// What the person is told about the files, in this language: lines that could
     /// not be read, or no file at all for the language.
     warning: Option<String>,
+    /// Who translated the language, as a line of the Help page (`Translation: Anna,
+    /// Jan`), formatted when it was loaded; none when its files name nobody.
+    credit: Option<String>,
 }
 
 impl PartialEq for Texts {
@@ -333,6 +336,10 @@ impl Texts {
         } else {
             None
         };
+        let credit = (!strings.translators().is_empty()).then(|| {
+            let names = strings.translators().join(", ");
+            strings.f("headset-help-translators", &[("names", names.into())])
+        });
         Self(Arc::new(Loaded {
             lang,
             strings,
@@ -340,7 +347,14 @@ impl Texts {
             calendar,
             fixed,
             warning,
+            credit,
         }))
+    }
+
+    /// The line that names who translated this language (the files' comment at the top,
+    /// `# Translators: Anna, Jan`), if they name anyone: for the Help page.
+    pub fn credit(&self) -> Option<&str> {
+        self.0.credit.as_deref()
     }
 
     /// What to tell the person about this language's files, if anything (formatted
@@ -514,17 +528,15 @@ impl Loader {
         for p in strings.problems() {
             log::warn!("{}: {}", p.file, p.what);
         }
-        let fixed = self
-            .fixed
-            .get_or_insert_with(|| {
-                // The built-in files only: the same words whatever was dropped in.
-                let builtin = prostir_lang::Catalog::with_dirs(BUILTIN, Vec::new());
-                Arc::new(Fixed {
-                    uk: Calendar::of(&builtin.load("uk")),
-                    en: Calendar::of(&builtin.load("en")),
-                })
+        let fixed = self.fixed.get_or_insert_with(|| {
+            // The built-in files only: the same words whatever was dropped in.
+            let builtin = prostir_lang::Catalog::with_dirs(BUILTIN, Vec::new());
+            Arc::new(Fixed {
+                uk: Calendar::of(&builtin.load("uk")),
+                en: Calendar::of(&builtin.load("en")),
             })
-            .clone();
+        });
+        let fixed = Arc::clone(fixed);
         Texts::new(lang, strings, fixed)
     }
 }
@@ -718,8 +730,7 @@ fn longer(text: &str) -> String {
 mod tests {
     use super::*;
 
-    const EN: &str = BUILTIN[0].1;
-    const UK: &str = BUILTIN[1].1;
+    const EN: &str = prostir_lang::ENGLISH;
 
     #[test]
     fn codes() {
@@ -787,7 +798,8 @@ mod tests {
     /// Both built-in files have every message, and nothing else.
     #[test]
     fn both_files_have_the_same_messages() {
-        for (name, file) in [("en", EN), ("uk", UK)] {
+        for name in ["en", "uk"] {
+            let file = prostir_lang::builtin(name).expect("a built-in language");
             let r = prostir_lang::check(EN, file);
             assert!(r.is_clean(), "{name}.ftl: {r:?}");
         }
@@ -850,7 +862,14 @@ mod tests {
         .unwrap();
         let mut loader = Loader::new(Some(dir.clone()));
         let names: Vec<_> = loader.languages().into_iter().map(|k| k.name).collect();
-        assert_eq!(names, ["Deutsch", "English", "Українська"]);
+        let built_in: Vec<_> = Loader::new(None)
+            .languages()
+            .into_iter()
+            .map(|k| k.name)
+            .collect();
+        assert!(names.iter().any(|n| n == "Deutsch"), "{names:?}");
+        let others: Vec<_> = names.iter().filter(|n| *n != "Deutsch").cloned().collect();
+        assert_eq!(others, built_in, "the built-in languages stay");
         let de = loader.load(Lang::new("de").unwrap());
         assert_eq!(de.t("headset-menu"), "Menü");
         assert_eq!(de.t("headset-tab-settings"), "Settings");
@@ -913,12 +932,21 @@ mod tests {
         let mut loader = Loader::new(Some(dir.clone()));
         let codes =
             |known: &[Known]| -> Vec<String> { known.iter().map(|k| k.lang.to_string()).collect() };
-        assert_eq!(codes(&loader.languages()), ["en", "uk"]);
+        let built_in = codes(&Loader::new(None).languages());
+        assert!(built_in.contains(&"en".to_string()), "{built_in:?}");
+        assert_eq!(codes(&loader.languages()), built_in);
         assert_eq!(loader.languages_if_changed(), None, "nothing changed");
+        // Dutch has no file in the repository, so a broken one here is the only one.
         std::fs::write(dir.join("de.ftl"), "language-name = Deutsch\n").unwrap();
-        std::fs::write(dir.join("fr.ftl"), b"language-name = \xff\n").unwrap();
-        let known = loader.languages_if_changed().expect("a file was added");
-        assert_eq!(codes(&known), ["de", "en", "uk"], "French is not readable");
+        std::fs::write(dir.join("nl.ftl"), b"language-name = \xff\n").unwrap();
+        let known = codes(&loader.languages_if_changed().expect("a file was added"));
+        assert!(known.contains(&"de".to_string()), "{known:?}");
+        assert!(
+            !known.contains(&"nl".to_string()),
+            "Dutch is not readable: {known:?}"
+        );
+        let others: Vec<_> = known.iter().filter(|c| *c != "de").cloned().collect();
+        assert_eq!(others, built_in, "the built-in languages stay");
         assert_eq!(loader.languages_if_changed(), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -942,7 +970,8 @@ mod tests {
             de.warning()
         );
         assert_eq!(loader.load(Lang::FALLBACK).warning(), None);
-        let gone = loader.load(Lang::new("pl").unwrap());
+        // A language no file of the repository has, so that one added there changes nothing.
+        let gone = loader.load(Lang::new("nl").unwrap());
         assert!(gone.warning().is_some(), "no file for it");
         std::fs::remove_dir_all(&dir).unwrap();
     }

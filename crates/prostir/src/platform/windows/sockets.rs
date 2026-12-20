@@ -68,7 +68,7 @@ pub fn waker() -> io::Result<(Waker, Woken)> {
 }
 
 impl Waker {
-    #[allow(
+    #[expect(
         clippy::needless_pass_by_ref_mut,
         reason = "the same signature as Linux's, which writes to its pipe"
     )]
@@ -78,4 +78,17 @@ impl Waker {
 /// Never reached: no [`Woken`] is ever made.
 pub fn connection_or_wake(_listener: &TcpListener, _woken: &Woken) -> io::Result<bool> {
     Ok(false)
+}
+
+/// Never reached: no [`Woken`] is ever made. Should one be, the wait it is for ends
+/// at once (no code typed) instead of looking again and again.
+pub fn hang_up_or_wake(
+    _socket: &TcpStream,
+    _woken: &Woken,
+    _timeout: std::time::Duration,
+) -> io::Result<bool> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "waiting for a hang-up is not there on Windows yet",
+    ))
 }

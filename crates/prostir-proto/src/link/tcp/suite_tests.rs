@@ -7,7 +7,8 @@ use std::thread::JoinHandle;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::secure::to_hex;
+use crate::secure::tests::LOW_ORDER;
+use crate::secure::{from_hex, to_hex};
 
 /// Changes a frame on its way (its 2-byte length included): from the headset or not,
 /// the frame's number in its direction, its bytes.
@@ -109,6 +110,7 @@ fn run(ids: (Identity, Identity), chances: [Chance; 2], change: Change) -> Run {
             Arc::new(Plain),
             REKEY_EVERY,
             &headset_chance,
+            |_| true,
         )
     });
     let (s, _) = l.accept().unwrap();
@@ -128,7 +130,7 @@ impl Run {
         let mut h = self.headset.unwrap();
         let mut p = tests::hybrid_link(self.pc.unwrap());
         assert_eq!(h.peer.binding, p.peer.binding);
-        h.sender.send(&[said]).unwrap();
+        h.sender.send(0, Class::Reliable, &[said]).unwrap();
         assert_eq!(p.receiver.recv().unwrap(), said);
         let binding = h.peer.binding.clone();
         h.closer.close();
@@ -163,6 +165,14 @@ fn the_handshake_has_the_sizes_the_protocol_says() {
     assert_eq!(SUITE, 1);
 }
 
+// What `a_pinned_handshake_is_the_same_in_every_build` sees: the SHA-256 of the three
+// handshake messages, the handshake hash and the first record.
+pub(crate) const PINNED_MESSAGES_SHA256: &str =
+    "6797f12f9a6b7400710e679a3a1bf2deaa1aeaf3dfa55baad102f95021845dea";
+pub(crate) const PINNED_HANDSHAKE_HASH: &str =
+    "f955f687edcacc0146c5d243cfbdc42c5e2b17970cb09fa09f5001d25bcc7e4a";
+pub(crate) const PINNED_FIRST_RECORD: &str = "0017950a866c6b9b6329924485872a2ed51d2ea5b157b24dca";
+
 /// With every draw pinned, the handshake and the first record are the same bytes in
 /// every build: once the protocol is frozen, any change of the suite (its name, the
 /// prologue, the order of the KEM's parts, the frames) breaks this.
@@ -176,19 +186,15 @@ fn a_pinned_handshake_is_the_same_in_every_build() {
     }
     assert_eq!(
         to_hex(&handshake.finalize()),
-        "6797f12f9a6b7400710e679a3a1bf2deaa1aeaf3dfa55baad102f95021845dea",
+        PINNED_MESSAGES_SHA256,
         "the three handshake messages"
     );
     assert_eq!(
         to_hex(&binding),
-        "f955f687edcacc0146c5d243cfbdc42c5e2b17970cb09fa09f5001d25bcc7e4a",
+        PINNED_HANDSHAKE_HASH,
         "the handshake hash"
     );
-    assert_eq!(
-        to_hex(&up[2]),
-        "0017950a866c6b9b6329924485872a2ed51d2ea5b157b24dca",
-        "the first record"
-    );
+    assert_eq!(to_hex(&up[2]), PINNED_FIRST_RECORD, "the first record");
 }
 
 /// The keys of the connection depend on the KEM's secret: the same X25519 keys on both
@@ -466,6 +472,48 @@ fn a_swapped_encapsulation_key_breaks_the_second_message() {
     assert_eq!(up.len(), 1, "no third message from the headset");
 }
 
+/// An ephemeral key of low order put into the first message on the way: the PC
+/// refuses it before any other work and answers nothing.
+#[test]
+fn an_ephemeral_key_of_low_order_gets_no_answer() {
+    let run = run(
+        (fixed_identity(1), fixed_identity(2)),
+        Default::default(),
+        |up, n, f| {
+            if up && n == 0 {
+                // After the length and the suite's byte.
+                f[3..35].copy_from_slice(&from_hex::<32>(LOW_ORDER[2]).unwrap());
+            }
+        },
+    );
+    let Err(pc) = &run.pc else {
+        panic!("the PC took it")
+    };
+    assert!(pc.to_string().contains("low order"), "{pc}");
+    let (_, (up, down)) = run.failed();
+    assert!(down.is_empty(), "the PC answered");
+    assert_eq!(up.len(), 1);
+}
+
+/// An ephemeral key of low order put into the PC's message on the way: the headset
+/// refuses it and sends nothing more.
+#[test]
+fn a_pc_ephemeral_key_of_low_order_ends_the_handshake() {
+    let (e, (up, down)) = run(
+        (fixed_identity(1), fixed_identity(2)),
+        Default::default(),
+        |up, n, f| {
+            if !up && n == 0 {
+                f[2..34].copy_from_slice(&from_hex::<32>(LOW_ORDER[0]).unwrap());
+            }
+        },
+    )
+    .failed();
+    assert!(e.to_string().contains("low order"), "{e}");
+    assert_eq!(down.len(), 1);
+    assert_eq!(up.len(), 1, "no third message from the headset");
+}
+
 /// The suite's byte and the encapsulation key taken away on the way: the PC sees the
 /// classic suite and answers as such, and the headset ends there (it never goes on in
 /// the classic suite, and never tries it again).
@@ -649,7 +697,7 @@ fn a_classic_pc_is_a_pc_to_update() {
         more
     });
     let s = TcpStream::connect(addr).unwrap();
-    let e = NoiseTcp::connect(s, &fixed_identity(1), Arc::new(Plain))
+    let e = NoiseTcp::connect(s, &fixed_identity(1), Arc::new(Plain), |_| true)
         .err()
         .unwrap();
     assert!(OlderPc::is(&e), "{e}");
@@ -768,7 +816,7 @@ fn the_headset_takes_its_suite_and_a_whole_ciphertext_only() {
         });
         let s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let headset = NoiseTcp::connect(s, &fixed_identity(1), Arc::new(Plain));
+        let headset = NoiseTcp::connect(s, &fixed_identity(1), Arc::new(Plain), |_| true);
         assert_eq!(headset.is_ok(), taken, "suite {suite}, {ct_len} bytes");
         if let Err(e) = &headset {
             assert!(!OlderPc::is(e), "{e}");

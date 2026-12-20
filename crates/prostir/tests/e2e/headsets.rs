@@ -18,20 +18,24 @@ use crate::pc::{Options, Pc, TestDir};
 use crate::{SOON, START, connect, worn};
 
 /// Two headsets the PC trusts, `first` and `second`, and the PC with two small
-/// monitors, which takes two headsets at once; `settings` is more of its
-/// `settings.txt`, with `{first}` and `{second}` for their keys. A third headset is
-/// paired too.
-fn two_headsets(name: &str, options: Options, settings: &str) -> (TestDir, Pc, Keys, Keys) {
+/// monitors, which takes two headsets at once; `lines` are more of what it keeps, with
+/// `{first}` and `{second}` for their keys: `access` lines in `headsets.txt`, the rest
+/// in `settings.txt`. A third headset is paired too.
+fn two_headsets(name: &str, options: Options, lines: &str) -> (TestDir, Pc, Keys, Keys) {
     let dir = TestDir::new(name);
     dir.save_screens("next 200\nrow\nscreen 0 640x360\nscreen 1 480x272\n");
     let first = dir.pair();
     let second = dir.pair_headset("second-headset");
     dir.pair_headset("third-headset");
     let hex = |keys: &Keys| prostir_proto::secure::to_hex(&keys.identity.public);
-    let settings = settings
+    let lines = lines
         .replace("{first}", &hex(&first))
         .replace("{second}", &hex(&second));
-    dir.save_settings(&format!("mirror off\n{settings}"));
+    let (access, settings): (Vec<&str>, Vec<&str>) =
+        lines.lines().partition(|l| l.starts_with("access "));
+    let text = |lines: Vec<&str>| lines.iter().flat_map(|l| [*l, "\n"]).collect::<String>();
+    dir.save_settings(&format!("mirror off\n{}", text(settings)));
+    dir.add_to_headsets(&text(access));
     let options = Options {
         headsets: 2,
         ..options
@@ -74,6 +78,8 @@ fn two_headsets_get_the_same_monitors() {
     let mut second = showing(&pc, &mut b);
     assert_eq!(first.view().order(), second.view().order());
     assert_eq!(first.view().order().len(), 2);
+    // They may show before the lines of their making are read.
+    pc.wait_log_after(SOON, "fake desktop: created", 1);
     assert_eq!(pc.count_log("fake desktop: created"), 2, "none made anew");
     let access = |h: &FakeHeadset| h.view().pc.access.unwrap();
     assert!(access(&first).is_main());
@@ -229,6 +235,7 @@ fn a_guest_cannot_do_what_it_has_no_right_to() {
     );
     let ids = guest.view().order();
     let rows = |ids: &[_]| ClientMsg::Arrange {
+        seq: 1,
         rows: vec![Row {
             entries: ids
                 .iter()
@@ -243,6 +250,12 @@ fn a_guest_cannot_do_what_it_has_no_right_to() {
     };
     guest.send(&rows(&ids)).unwrap();
     pc.wait_log(SOON, "a guest's arrangement leaves the desktop as it is");
+    // Answered all the same: the desktop as it stands.
+    guest
+        .wait(SOON, "the answer", |v| {
+            v.pc.displays.as_ref().is_some_and(|d| d.arranged == 1)
+        })
+        .unwrap();
     guest
         .send(&ClientMsg::MouseTo {
             id: ids[0],

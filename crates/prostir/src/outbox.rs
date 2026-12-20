@@ -10,8 +10,8 @@
 //!
 //! Who does what:
 //! - The encoders, the sound capture and the session loop queue messages here
-//!   ([`Outbox::control`], [`Outbox::cursor`], [`Outbox::audio`], [`Outbox::video`]),
-//!   never waiting.
+//!   ([`Outbox::control`], [`Outbox::cursor`], [`Outbox::deliver_audio`],
+//!   [`Outbox::video`]), never waiting.
 //! - The one writer thread takes the next packet to send with [`Outbox::next`]. A
 //!   message it started moves out of the queues into its [`Lanes`], so its packets are
 //!   cut and encrypted without holding the queues' lock. A message started is always
@@ -20,18 +20,20 @@
 //! It also counts what it does (see [`OutboxStats`]): how long frames and sound wait,
 //! what was sent, and what was dropped and why. The router logs that now and then.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::Condvar;
 use std::time::{Duration, Instant};
 
 use log::warn;
-use prostir_proto::link::RecordSender;
-use prostir_proto::packet::{Encoded, FRAGMENT, Outgoing, lane};
+use prostir_proto::link::{Class, RecordSender};
+use prostir_proto::packet::{CURSOR_KIND, Encoded, FRAGMENT, Outgoing, lane};
 use prostir_proto::state::DisplayId;
 use prostir_proto::stats::{Histogram, Pings, per_minute};
 use prostir_proto::{HostMsg, PcGoodbye};
+
+use crate::locks::{Level, Locked, Ordered};
+use delivery::Deliveries;
 
 /// Sound queued at most: 8 slices of 10 ms. Older slices make room for newer ones.
 const MAX_AUDIO: usize = 8;
@@ -156,10 +158,8 @@ struct State {
     /// The lane each stream sends in, from its first message to its end.
     stream_lanes: BTreeMap<DisplayId, u8>,
     video_bytes: usize,
-    /// Streams that lost a frame since the router last looked: they need a keyframe.
-    dropped: BTreeSet<DisplayId>,
-    /// Raised with `dropped`, shared with the outbox.
-    lost: Arc<AtomicBool>,
+    /// What the headset has of the streams and the sound (see `delivery.rs`).
+    deliveries: Deliveries,
     /// Bytes queued since the writer last asked: what the streams need.
     queued: usize,
     /// The round trip of the latest pong, until the writer takes it.
@@ -177,23 +177,16 @@ struct State {
 }
 
 pub struct Outbox {
-    state: Mutex<State>,
+    /// Taken below the router's locks (see `locks.rs`).
+    state: Ordered<State>,
     ready: Condvar,
-    /// Raised with `State::dropped` (the same flag): the router's every frame looks at
-    /// this, not at the queues behind the lock.
-    lost: Arc<AtomicBool>,
 }
 
 impl Default for Outbox {
     fn default() -> Self {
-        let lost = Arc::new(AtomicBool::new(false));
         Self {
-            state: Mutex::new(State {
-                lost: lost.clone(),
-                ..State::default()
-            }),
+            state: Ordered::new(Level::Outbox, State::default()),
             ready: Condvar::new(),
-            lost,
         }
     }
 }
@@ -247,7 +240,7 @@ fn send_next(out: &mut Option<Outgoing>, tx: &mut dyn RecordSender) -> io::Resul
 }
 
 /// Lets go of the queues, then frees what was dropped meanwhile.
-fn unlock(mut s: MutexGuard<'_, State>) {
+fn unlock(mut s: Locked<'_, State>) {
     let garbage = std::mem::take(&mut s.garbage);
     drop(s);
     drop(garbage);
@@ -261,25 +254,32 @@ fn encode(msg: HostMsg) -> Option<Encoded> {
 }
 
 impl Outbox {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap()
+    fn lock(&self) -> Locked<'_, State> {
+        self.state.lock()
     }
 
     /// Queues a control message; `false` once the session is over. Starting or ending
     /// a stream goes in the stream's lane and drops its frames still waiting (they
     /// belong to the old size or codec).
     pub fn control(&self, msg: HostMsg) -> bool {
+        let mut s = self.lock();
+        let queued = self.control_locked(&mut s, msg);
+        unlock(s);
+        queued
+    }
+
+    /// [`Outbox::control`], with the queues held.
+    fn control_locked(&self, s: &mut State, msg: HostMsg) -> bool {
         let stream = match &msg {
             HostMsg::StreamStart { id, .. } => Some((*id, false)),
             HostMsg::StreamEnd { id, .. } => Some((*id, true)),
             _ => None,
         };
-        let mut s = self.lock();
         if s.closed || s.leaving {
             return false;
         }
         let Some(msg) = encode(msg) else {
-            self.close_locked(&mut s);
+            self.close_locked(s);
             return false;
         };
         s.queued += msg.len();
@@ -302,13 +302,12 @@ impl Outbox {
                          ending the session",
                         MAX_CONTROL_BYTES >> 20
                     );
-                    self.close_locked(&mut s);
+                    self.close_locked(s);
                     return false;
                 }
             }
         }
         self.ready.notify_one();
-        unlock(s);
         true
     }
 
@@ -333,13 +332,20 @@ impl Outbox {
     }
 
     /// Queues a slice of sound; the oldest goes when too many wait.
+    #[cfg(test)]
     pub fn audio(&self, msg: HostMsg) {
         let mut s = self.lock();
+        self.audio_locked(&mut s, msg);
+        unlock(s);
+    }
+
+    /// A slice of sound queued, with the queues held (see [`Outbox::deliver_audio`]).
+    fn audio_locked(&self, s: &mut State, msg: HostMsg) {
         if s.closed || s.leaving {
             return;
         }
         let Some(msg) = encode(msg) else {
-            self.close_locked(&mut s);
+            self.close_locked(s);
             return;
         };
         if s.audio.len() >= MAX_AUDIO {
@@ -356,11 +362,18 @@ impl Outbox {
     /// waiting.
     pub fn video(&self, id: DisplayId, keyframe: bool, msg: HostMsg) -> bool {
         let mut s = self.lock();
+        let queued = self.video_locked(&mut s, id, keyframe, msg);
+        unlock(s);
+        queued
+    }
+
+    /// [`Outbox::video`], with the queues held.
+    fn video_locked(&self, s: &mut State, id: DisplayId, keyframe: bool, msg: HostMsg) -> bool {
         if s.closed || s.leaving {
             return false;
         }
         let Some(msg) = encode(msg) else {
-            self.close_locked(&mut s);
+            self.close_locked(s);
             return false;
         };
         if keyframe {
@@ -385,7 +398,6 @@ impl Outbox {
             msg,
         }));
         self.ready.notify_one();
-        unlock(s);
         true
     }
 
@@ -421,15 +433,6 @@ impl Outbox {
                 .iter()
                 .any(|i| matches!(i, Item::Frame(f) if f.keyframe))
         })
-    }
-
-    /// Streams that lost frames since the last call (empty at once, without the
-    /// lock, while none did).
-    pub fn take_dropped(&self) -> BTreeSet<DisplayId> {
-        if !self.lost.swap(false, Ordering::Relaxed) {
-            return BTreeSet::new();
-        }
-        std::mem::take(&mut self.lock().dropped)
     }
 
     /// Ends the session on purpose: the control messages waiting go out, then a
@@ -503,7 +506,7 @@ impl Outbox {
                 return Some(pick);
             }
             let wait = ping_at.saturating_duration_since(now);
-            s = self.ready.wait_timeout(s, wait).unwrap().0;
+            s = s.wait_timeout(&self.ready, wait);
         }
     }
 
@@ -557,14 +560,18 @@ impl State {
         }
         // The control lane is free and nothing waits for it: the pointer, whole.
         if let Some(msg) = self.cursor.take() {
-            lanes.control = Some(Outgoing::new(lane::CONTROL, msg));
+            lanes.control = Some(Outgoing::new(
+                lane::CONTROL,
+                Class::Latest(CURSOR_KIND),
+                msg,
+            ));
             return Some(Pick::Control);
         }
         if lanes.sound.is_none()
             && let Some((queued, msg)) = self.audio.pop_front()
         {
             self.stats.audio_wait.add(queued.elapsed());
-            lanes.sound = Some(Outgoing::new(lane::SOUND, msg));
+            lanes.sound = Some(Outgoing::new(lane::SOUND, Class::Droppable, msg));
         }
         if lanes.sound.is_some() {
             return Some(Pick::Sound);
@@ -591,7 +598,7 @@ impl State {
             && let Some(msg) = self.control.pop_front()
         {
             self.control_bytes -= msg.len();
-            lanes.control = Some(Outgoing::new(lane::CONTROL, msg));
+            lanes.control = Some(Outgoing::new(lane::CONTROL, Class::Reliable, msg));
         }
         lanes.control.is_some().then_some(Pick::Control)
     }
@@ -625,7 +632,9 @@ impl State {
         while let Some(item) = q.items.pop_front() {
             let f = match item {
                 Item::Announce { msg, last } => {
-                    lanes.video.insert(id, Outgoing::new(lane, msg));
+                    lanes
+                        .video
+                        .insert(id, Outgoing::new(lane, Class::Reliable, msg));
                     // Its end: the lane is free for another stream once that is out.
                     if last && q.items.is_empty() {
                         self.streams.remove(&id);
@@ -644,8 +653,12 @@ impl State {
                 } else {
                     stats.dropped.late += 1;
                     q.broken = true;
-                    self.dropped.insert(id);
-                    self.lost.store(true, Ordering::Relaxed);
+                    // Its headset waits for a keyframe from now on, and the control
+                    // loop hears so with the next frame it cannot take.
+                    if let Some(d) = self.deliveries.streams.get_mut(&id) {
+                        d.need_keyframe = true;
+                        d.waits_told = false;
+                    }
                 }
                 self.garbage.push(f.msg);
                 continue;
@@ -659,12 +672,19 @@ impl State {
                 stats.keyframe_bytes += f.msg.len() as u64;
                 stats.keyframe_max = stats.keyframe_max.max(f.msg.len());
             }
-            lanes.video.insert(id, Outgoing::new(lane, f.msg));
+            lanes
+                .video
+                .insert(id, Outgoing::new(lane, Class::Droppable, f.msg));
             return true;
         }
         false
     }
 }
 
+pub(crate) mod delivery;
+pub(crate) mod sent;
+
+#[cfg(test)]
+mod frame_allocations;
 #[cfg(test)]
 pub(crate) mod tests;

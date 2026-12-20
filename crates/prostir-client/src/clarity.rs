@@ -9,7 +9,7 @@
 
 use glam::Vec3;
 
-use crate::layout::{Cylinder, Placement, Size, Sizes, shown_scale};
+use crate::layout::{Placement, Size, Sizes, shown_scale};
 
 /// The pixels per degree of the headset `model` (as [`crate::device::model_name`]
 /// names it); `None` for a model not in the table (`platform::pixels`), which keeps the
@@ -18,9 +18,9 @@ pub fn pixels_per_degree(model: &str) -> Option<f32> {
     crate::platform::pixels::per_degree(model)
 }
 
-/// Shown smaller than this (headset pixels per stream pixel), a layer is supersampled
-/// as well as sharpened; from it on only sharpened: supersampling blurs a picture shown
-/// about as large as the display's pixels.
+/// Shown smaller than this (headset pixels per stream pixel), a layer is supersampled;
+/// from it on not: supersampling blurs a picture shown about as large as the display's
+/// pixels.
 pub const SUPER_SAMPLING_BELOW: f32 = 0.9;
 /// How far past [`SUPER_SAMPLING_BELOW`] the scale goes before supersampling turns on
 /// or off again (0.88 on, 0.92 off), so a monitor moved about that scale does not
@@ -44,8 +44,9 @@ pub enum MonitorSize {
     Scale85,
 }
 
-/// A compositor filter for the monitors' layers: by the scale ([`Filter::Auto`]), or
-/// always on or off (the menu's "For development").
+/// A compositor filter for the monitors' layers: as [`quality`] decides
+/// ([`Filter::Auto`]: by the scale for supersampling, off for sharpening), or always on
+/// or off (the menu's "For development").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Filter {
     #[default]
@@ -100,6 +101,18 @@ impl Quality {
         sharpening: true,
     };
 
+    /// What Auto gives a layer shown small, or at a scale not known.
+    pub const SUPER_SAMPLED: Quality = Quality {
+        super_sampling: true,
+        sharpening: false,
+    };
+
+    /// What Auto gives a layer shown at 0.9 or larger.
+    pub const NEITHER: Quality = Quality {
+        super_sampling: false,
+        sharpening: false,
+    };
+
     /// The four there are, each at its [`Quality::index`]: the shell makes the
     /// compositor's structure of each once a frame, on the stack.
     pub const ALL: [Quality; 4] = [
@@ -126,8 +139,9 @@ impl Quality {
 
 /// The filters of a layer shown at `scale` headset pixels per stream pixel (`None`:
 /// not known, the headset not in the table): below [`SUPER_SAMPLING_BELOW`]
-/// supersampled and sharpened, from it on sharpened only, not known both; unless `dev`
-/// says otherwise. `was`: whether it was supersampled by the scale before (`None`: it
+/// supersampled, from it on neither, not known supersampled; never sharpened (the
+/// compositor's sharpening makes halos, and a light disc where one looks); unless
+/// `dev` says otherwise. `was`: whether it was supersampled by the scale before (`None`: it
 /// was not shown): then it changes only [`SUPER_SAMPLING_SLACK`] past the line.
 pub fn quality(scale: Option<f32>, dev: &Dev, was: Option<bool>) -> Quality {
     let line = match was {
@@ -138,7 +152,7 @@ pub fn quality(scale: Option<f32>, dev: &Dev, was: Option<bool>) -> Quality {
     let small = scale.is_none_or(|s| s < line);
     Quality {
         super_sampling: dev.super_sampling.on(small),
-        sharpening: dev.sharpening.on(true),
+        sharpening: dev.sharpening.on(false),
     }
 }
 
@@ -180,17 +194,11 @@ pub fn start_sizes(ppd: Option<f32>, size: MonitorSize) -> Sizes {
 }
 
 /// How many of the headset's pixels (of `ppd` a degree) a pixel of a stream `width`
-/// pixels wide takes at the middle of a monitor placed at `p`, seen from `eye`; on a
-/// cylinder of `curve` metres when curved.
-pub fn shown(p: &Placement, width: u32, eye: Vec3, curve: Option<f32>, ppd: f32) -> f32 {
-    match curve {
-        Some(radius) => {
-            let c = Cylinder::new(p, radius);
-            let middle = c.center - p.rotation * Vec3::Z * c.radius;
-            shown_scale(c.arc_length(), width, middle.distance(eye), ppd)
-        }
-        None => shown_scale(p.width, width, p.position.distance(eye), ppd),
-    }
+/// pixels wide takes at the middle of a monitor placed at `p`, seen from `eye`: the
+/// same curved or flat, as a curved picture's middle is where it is placed and its arc
+/// as long as it is wide.
+pub fn shown(p: &Placement, width: u32, eye: Vec3, ppd: f32) -> f32 {
+    shown_scale(p.width, width, p.position.distance(eye), ppd)
 }
 
 /// The numbers shown next to the monitor looked at, while developing.
@@ -210,28 +218,24 @@ pub struct Metrics {
 mod tests {
     use super::*;
     use crate::layout::{RADIUS, facing};
-    use prostir_layout::m;
 
-    /// Below 0.9 both filters, from 0.9 sharpening only, not known both as before; the
-    /// choices of "For development" over the rule.
+    /// Below 0.9 supersampled, from 0.9 neither, not known supersampled; the choices
+    /// of "For development" over the rule.
     #[test]
     fn the_filters_by_the_scale() {
         let auto = Dev::default();
-        let both = Quality::BOTH;
-        let sharp = Quality {
-            super_sampling: false,
-            sharpening: true,
-        };
-        assert_eq!(quality(Some(0.7), &auto, None), both);
-        assert_eq!(quality(Some(0.899), &auto, None), both);
-        assert_eq!(quality(Some(0.9), &auto, None), sharp);
-        assert_eq!(quality(Some(1.2), &auto, None), sharp);
-        assert_eq!(quality(None, &auto, None), both);
+        let small = Quality::SUPER_SAMPLED;
+        let large = Quality::NEITHER;
+        assert_eq!(quality(Some(0.7), &auto, None), small);
+        assert_eq!(quality(Some(0.899), &auto, None), small);
+        assert_eq!(quality(Some(0.9), &auto, None), large);
+        assert_eq!(quality(Some(1.2), &auto, None), large);
+        assert_eq!(quality(None, &auto, None), small);
         // Moved about the line: it changes only past 0.88 or 0.92.
-        assert_eq!(quality(Some(0.91), &auto, Some(true)), both);
-        assert_eq!(quality(Some(0.921), &auto, Some(true)), sharp);
-        assert_eq!(quality(Some(0.89), &auto, Some(false)), sharp);
-        assert_eq!(quality(Some(0.879), &auto, Some(false)), both);
+        assert_eq!(quality(Some(0.91), &auto, Some(true)), small);
+        assert_eq!(quality(Some(0.921), &auto, Some(true)), large);
+        assert_eq!(quality(Some(0.89), &auto, Some(false)), large);
+        assert_eq!(quality(Some(0.879), &auto, Some(false)), small);
         let forced = Dev {
             super_sampling: Filter::On,
             sharpening: Filter::Off,
@@ -248,7 +252,31 @@ mod tests {
             super_sampling: Filter::Off,
             ..auto
         };
-        assert_eq!(quality(Some(0.5), &none, None), sharp);
+        assert_eq!(quality(Some(0.5), &none, None), Quality::NEITHER);
+        let sharpened = Dev {
+            sharpening: Filter::On,
+            ..auto
+        };
+        assert_eq!(quality(Some(0.5), &sharpened, None), Quality::BOTH);
+    }
+
+    /// In Auto the layers are never sharpened, at any scale and whatever they were
+    /// before: the compositor's sharpening makes halos, and a light disc over half a
+    /// monitor where one looks. Only "For development" turns it on.
+    #[test]
+    fn auto_never_sharpens() {
+        let auto = Dev::default();
+        let on = Dev {
+            sharpening: Filter::On,
+            ..auto
+        };
+        let scales = (0..=40).map(|i| Some(i as f32 * 0.05)).chain([None]);
+        for scale in scales {
+            for was in [None, Some(true), Some(false)] {
+                assert!(!quality(scale, &auto, was).sharpening, "{scale:?} {was:?}");
+                assert!(quality(scale, &on, was).sharpening, "{scale:?} {was:?}");
+            }
+        }
     }
 
     /// Each of the four is at its place in the list of them.
@@ -322,13 +350,9 @@ mod tests {
             rotation: facing(position, Vec3::ZERO),
             width: w,
         };
-        let flat = shown(&p, 1920, Vec3::ZERO, None, 25.0);
+        let flat = shown(&p, 1920, Vec3::ZERO, 25.0);
         assert!((flat - 1.0).abs() < 1e-3, "{flat}");
-        // Curved around the eye: its pixels are as many degrees as there are of them.
-        let curved = shown(&p, 1920, Vec3::ZERO, Some(RADIUS), 25.0);
-        let degrees = 2.0 * m::asin(w / 2.0 / RADIUS).to_degrees();
-        assert!((curved - degrees * 25.0 / 1920.0).abs() < 1e-3, "{curved}");
-        let nearer = shown(&p, 1920, Vec3::new(0.0, 0.0, -0.3), None, 25.0);
+        let nearer = shown(&p, 1920, Vec3::new(0.0, 0.0, -0.3), 25.0);
         assert!(nearer > flat);
     }
 }

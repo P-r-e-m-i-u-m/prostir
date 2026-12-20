@@ -103,10 +103,6 @@ pub mod tray {
         None
     }
 
-    #[allow(
-        clippy::needless_pass_by_value,
-        reason = "the same signature as Linux's tray, which keeps the status"
-    )]
     pub fn set_status(_handle: Option<&Handle>, _status: TrayStatus) {}
 
     pub fn set_battery(_handle: Option<&Handle>, _battery: Option<(u8, bool)>) {}
@@ -133,6 +129,10 @@ pub mod dialogs {
         false
     }
 
+    pub fn notify_within(_title: &str, _body: &str, _within: Duration) -> bool {
+        false
+    }
+
     /// A notification with buttons; never made yet.
     pub struct Notice;
 
@@ -145,7 +145,7 @@ pub mod dialogs {
             false
         }
 
-        #[allow(
+        #[expect(
             clippy::needless_pass_by_ref_mut,
             reason = "the same signature as Linux's, which reads what was said"
         )]

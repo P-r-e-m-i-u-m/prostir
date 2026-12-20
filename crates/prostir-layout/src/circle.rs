@@ -13,8 +13,10 @@
 //! when the sum of its angles is at most [`ARC`]. Every `a` falls as `R` grows, so the
 //! smallest radius that fits is unique and found by bisection.
 
-// Rows are ranges of the monitors in order; a single row is a list of one range.
-#![allow(clippy::single_range_in_vec_init)]
+#![expect(
+    clippy::single_range_in_vec_init,
+    reason = "rows are ranges of the monitors in order, so a single row is a list of one range"
+)]
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -23,7 +25,7 @@ use glam::{Quat, Vec3};
 
 use crate::m;
 use crate::size::{Size, Sizes};
-use crate::space::{PixelSize, Placement, facing, in_view};
+use crate::space::{Bend, PixelSize, Placement, facing, in_view};
 
 /// Distance from the eye to the monitors' edges by default.
 pub const RADIUS: f32 = 1.1;
@@ -96,10 +98,43 @@ impl Default for Limits {
 }
 
 /// The angle a flat monitor `width` wide takes with both edges on a cylinder of
-/// `radius` around the eye. Needs `radius >= width / 2`. The same operations as the
-/// headset's `angular_width` where that one does not clamp.
+/// `radius` around the eye. The same operations as the headset's `angular_width` where
+/// that one does not clamp. A monitor wider than the cylinder's diameter is taken where
+/// [`on_cylinder`] stands it (see `standing_radius`).
 pub fn angular_width(width: f32, radius: f32) -> f32 {
+    chord_angle(width, standing_radius(width, radius))
+}
+
+/// `2 asin(width / 2 radius)`: the angle of a chord `width` long on a circle of
+/// `radius`. Needs `radius >= width / 2`.
+fn chord_angle(width: f32, radius: f32) -> f32 {
     2.0 * m::asin(width / 2.0 / radius)
+}
+
+/// The radius a flat monitor `width` wide stands on when `radius` is asked for: that
+/// one, unless the monitor is wider than its diameter. Its edges cannot both be on
+/// that cylinder, and `asin` of more than 1 is NaN, whose sign bit is the CPU's (x86
+/// gives a negative one, ARM a positive one): the PC and the headset would sort such a
+/// monitor into different rows. It stands instead on [`least_radius`], where it takes
+/// [`MAX_ONE`], as [`fit_radius`] and `place` stand a monitor too wide for its circle,
+/// rather than at the eye or behind it. No arrangement asks for this today: every
+/// caller passes at least [`least_radius`] of the width.
+///
+/// The other branch is taken exactly where `width / 2 / radius` is above 1 (a zero
+/// radius included), each such input one that gave NaN before, so every input that
+/// gave a number keeps its bits. Not every NaN is caught: a negative width or radius
+/// (an argument below -1), and 0 by 0 or a NaN coming in, still give NaN. No caller
+/// passes them; the debug check says so.
+fn standing_radius(width: f32, radius: f32) -> f32 {
+    debug_assert!(
+        width.is_finite() && width > 0.0 && radius.is_finite() && radius > 0.0,
+        "a monitor {width} m wide on a circle of {radius} m"
+    );
+    if width / 2.0 / radius > 1.0 {
+        least_radius(width)
+    } else {
+        radius
+    }
 }
 
 /// The angle a row of `widths` takes at `radius`, with `gap` between neighbours.
@@ -115,7 +150,9 @@ pub fn row_arc(widths: &[f32], radius: f32, gap: f32) -> f32 {
 /// The smallest radius at which the widest monitor takes no more than [`MAX_ONE`].
 pub fn least_radius(widest: f32) -> f32 {
     let mut r = widest / (2.0 * m::sin(MAX_ONE / 2.0));
-    while widest > 0.0 && angular_width(widest, r) > MAX_ONE {
+    // `r` is past `widest / 2` from the start: the chord's own angle, not
+    // `angular_width`, which would come back here for a monitor wider than its circle.
+    while widest > 0.0 && chord_angle(widest, r) > MAX_ONE {
         r = r.next_up();
     }
     r
@@ -180,14 +217,17 @@ pub fn split(widths: &[f32], limits: &Limits) -> (Vec<Range<usize>>, f32) {
     if n <= 1 || one <= limits.max_radius {
         return (vec![0..n], one);
     }
-    let mut best = None;
-    for k in 2..=limits.max_rows.min(n) {
-        best = Some(cut_into(widths, k, limits));
-        if best.as_ref().is_some_and(|b| b.1 <= limits.max_radius) {
+    // Two rows at least (one did not fit, and `n` is 2 or more here), however few
+    // `max_rows` allows.
+    let most = limits.max_rows.clamp(2, n);
+    let mut best = cut_into(widths, 2, limits);
+    for k in 3..=most {
+        if best.1 <= limits.max_radius {
             break;
         }
+        best = cut_into(widths, k, limits);
     }
-    best.expect("at least two monitors")
+    best
 }
 
 /// Monitors of `widths` (in this order) in `k` rows (`1..=widths.len()`), cut so the
@@ -514,8 +554,10 @@ fn row_level(preset: Preset) -> f32 {
 
 /// An upright monitor on the cylinder of `radius` around the eye, its edges on the
 /// cylinder, centred at azimuth `yaw` (0 straight ahead, positive right) and height
-/// `y`. The headset's `on_cylinder` with the radius as a parameter.
+/// `y`. The headset's `on_cylinder` with the radius as a parameter. A monitor wider
+/// than the cylinder's diameter stands on a wider one (see `standing_radius`).
 pub fn on_cylinder(yaw: f32, y: f32, width: f32, radius: f32) -> Placement {
+    let radius = standing_radius(width, radius);
     let half = m::asin(width / 2.0 / radius);
     let r = radius * m::cos(half);
     let position = Vec3::new(r * m::sin(yaw), y, -r * m::cos(yaw));
@@ -610,22 +652,17 @@ pub fn arrange<K: Copy + Ord>(
             -EYE_DROP
         };
         // Curved: the laptop screen continues the cylinder of the monitor above it (on a
-        // cylinder row, and when that monitor fits within its curve, drawn on it; a
-        // wall, or a monitor too wide for its curve, gets the flat hinge).
+        // cylinder row, and when both fit within its curve, drawn on it; a wall, or a
+        // monitor too wide for its curve, gets the flat hinge). The middle of a curved
+        // picture is where it is placed, so on one cylinder the two middles stand one
+        // over the other.
         let curved = curve.zip(anchor).filter(|(factor, (above, _))| {
             let curve = factor * radius;
-            preset != Preset::Wall
-                && above.width / 2.0 < curve * 0.999
-                && crate::space::arc_radius(above.width, curve) <= curve
+            let fits = |width: f32| Bend::Radius(curve).radius(width) <= curve;
+            preset != Preset::Wall && fits(above.width) && fits(w)
         });
-        if let Some((factor, (above, _))) = curved {
-            let curve_radius = factor * radius;
-            let normal = above.rotation * Vec3::Z;
-            let half_above = (above.width / 2.0).min(curve_radius * 0.999);
-            let axis = above.position
-                + normal * (curve_radius * curve_radius - half_above * half_above).sqrt();
-            let half = (w / 2.0).min(curve_radius * 0.999);
-            let mut position = axis - normal * (curve_radius * curve_radius - half * half).sqrt();
+        if let Some((_, (above, _))) = curved {
+            let mut position = above.position;
             position.y = bottom - h / 2.0;
             out.insert(
                 id,
@@ -708,11 +745,13 @@ fn stack_rows<K: Copy + Ord>(
     let main_row = rows.iter().position(|r| r.contains(&main)).unwrap_or(0);
     // The main row: tops lined up with the primary's (the tallest's without one in it).
     let items = &sorted[rows[main_row].clone()];
-    let reference = items
+    let Some(reference) = items
         .iter()
         .find(|m| Some(m.0) == primary)
         .or_else(|| items.iter().max_by(|a, b| a.2.total_cmp(&b.2)))
-        .expect("a row has monitors");
+    else {
+        unreachable!("a row has monitors");
+    };
     let top = y + reference.2 / 2.0;
     lay(items, &|i| top - items[i].2 / 2.0, out);
     // The others from the bottom up: those after the main row's in reverse, then those
@@ -728,7 +767,9 @@ fn stack_rows<K: Copy + Ord>(
     for r in order {
         let items = &sorted[rows[r].clone()];
         // The shelf: the highest top of the row under it.
-        let under = *below.last().expect("the main row");
+        let Some(&under) = below.last() else {
+            unreachable!("`below` starts with the main row");
+        };
         let shelf = sorted[rows[under].clone()]
             .iter()
             .filter_map(|m| out.get(&m.0).map(|p| p.position.y + m.2 / 2.0))
@@ -870,16 +911,16 @@ fn split_wall(
         let distance = limits.radius.max(total / (2.0 * m::tan(WALL_HALF_ANGLE)));
         return (vec![0..n], if n <= 1 { distance } else { limits.radius });
     }
-    let mut best = None;
-    for k in 2..=limits.max_rows.min(n) {
-        let (rows, widest) = wall_cut(widths, k);
-        let done = fits(widest, limits.radius);
-        best = Some((rows, widest));
-        if done {
+    // Two rows at least (one did not fit, and `n` is 2 or more here), however few
+    // `max_rows` allows.
+    let most = limits.max_rows.clamp(2, n);
+    let (mut rows, mut widest) = wall_cut(widths, 2);
+    for k in 3..=most {
+        if fits(widest, limits.radius) {
             break;
         }
+        (rows, widest) = wall_cut(widths, k);
     }
-    let (rows, widest) = best.expect("at least two monitors");
     (rows, wall_distance(widest, limits))
 }
 
@@ -1606,5 +1647,81 @@ mod tests {
             p,
             arrange(Preset::Arc, &full_hd, None, None, None, &one)[&0]
         );
+    }
+
+    /// `on_cylinder` as it was before a monitor wider than its circle stood on a wider
+    /// one.
+    fn on_cylinder_before(yaw: f32, y: f32, width: f32, radius: f32) -> Placement {
+        let half = m::asin(width / 2.0 / radius);
+        let r = radius * m::cos(half);
+        let position = Vec3::new(r * m::sin(yaw), y, -r * m::cos(yaw));
+        Placement {
+            position,
+            rotation: facing(position, Vec3::new(0.0, y, 0.0)),
+            width,
+        }
+    }
+
+    /// The scene that once gave the PC and the headset different rows (issue 702): a
+    /// super ultrawide (5120 pixels, 2.5 m) on a circle of 1.2 m, narrower than it. It stands on the least radius, takes 120
+    /// degrees there, and no NaN comes of it.
+    #[test]
+    fn a_monitor_wider_than_its_circle_stands_on_the_least_radius() {
+        let w = 5120.0 * METRES_PER_PIXEL;
+        let least = least_radius(w);
+        for radius in [0.11, 0.5, 1.0, 1.2, w / 2.0 * 0.999] {
+            assert!(on_cylinder_before(0.3, -0.08, w, radius).position.is_nan());
+            let p = on_cylinder(0.3, -0.08, w, radius);
+            assert_eq!(p, on_cylinder(0.3, -0.08, w, least), "{radius}");
+            assert!(p.position.is_finite() && p.rotation.is_finite());
+            let a = angular_width(w, radius);
+            assert_eq!(a, angular_width(w, least), "{radius}");
+            assert!(a <= MAX_ONE, "{radius}: {a}");
+        }
+        let one = row_arc(&[w, w], 1.0, 0.0);
+        assert!(one.is_finite() && one <= 2.0 * MAX_ONE, "{one}");
+    }
+
+    /// Every monitor whose edges fit on the circle gets the same bits as before, up to
+    /// one exactly as wide as its diameter and those whose `width / 2 / radius` rounds
+    /// to 1; only the ones that came out NaN move. Widths of 1 to 8192 pixels (the
+    /// widest stream the PC makes) at the standard size and three times it, on circles
+    /// from the least a saved file allows (0.1 m) to 4 m.
+    #[test]
+    fn every_monitor_that_fits_its_circle_keeps_its_bits() {
+        let mut moved = 0;
+        let mut radii: Vec<f32> = (1..=40).map(|i| i as f32 * 0.1).collect();
+        radii.push(RADIUS);
+        for px in (1..=8192u32)
+            .step_by(7)
+            .chain([2560, 3840, 5120, 7680, 8192])
+        {
+            for scale in [1.0, 3.0] {
+                let w = px as f32 * METRES_PER_PIXEL * scale;
+                let edge = [w / 2.0, (w / 2.0).next_up(), (w / 2.0).next_down()];
+                for &radius in radii.iter().chain(edge.iter()) {
+                    let before = on_cylinder_before(0.7, 0.1, w, radius);
+                    let now = on_cylinder(0.7, 0.1, w, radius);
+                    assert!(now.position.is_finite(), "{w} on {radius}");
+                    assert!(angular_width(w, radius).is_finite(), "{w} on {radius}");
+                    if before.position.is_nan() {
+                        moved += 1;
+                        assert!(w / 2.0 / radius > 1.0, "{w} on {radius}");
+                    } else {
+                        let bits = |p: Placement| {
+                            let (v, q) = (p.position, p.rotation);
+                            [v.x, v.y, v.z, q.x, q.y, q.z, q.w, p.width].map(f32::to_bits)
+                        };
+                        assert_eq!(bits(before), bits(now), "{w} on {radius}");
+                        assert_eq!(
+                            angular_width(w, radius).to_bits(),
+                            (2.0 * m::asin(w / 2.0 / radius)).to_bits(),
+                            "{w} on {radius}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(moved > 0);
     }
 }

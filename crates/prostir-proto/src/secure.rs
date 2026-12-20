@@ -7,145 +7,118 @@
 //!   key without exposing it to offline guessing. A confirmation tag bound to this
 //!   connection's handshake hash proves both sides used the same code over the same
 //!   channel, which defeats a man in the middle.
+//!
+//! Only the texts the keys and the trusted devices are kept as live here, never a file:
+//! each side reads and writes its files where it keeps the rest of what it keeps.
 
 use std::fmt::Write as _;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::io;
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
+use snow::params::DHChoice;
+use snow::resolvers::{CryptoResolver, DefaultResolver};
 use spake2::{Ed25519Group, Identity as SpakeId, Password, Spake2};
+use subtle::ConstantTimeEq;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::link::PeerInfo;
 use crate::link::tcp::NOISE;
+use crate::random;
 
 fn err(e: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }
 
-/// A device's long-term key pair.
+/// A device's long-term key pair. The private key is overwritten with zeros when the
+/// pair is dropped. Copies that `snow` makes of it for each handshake are not: that
+/// library wipes nothing it holds.
 pub struct Identity {
     pub(crate) private: [u8; 32],
     pub public: [u8; 32],
 }
 
 impl Identity {
-    /// Loads the key pair from `path` (`private public`, hex), creating it — readable
-    /// by the owner only — on first use. A file that is there but cannot be read, or
-    /// does not read as a key pair, is an error: replacing it would make every paired
-    /// device a stranger without a word.
-    pub fn load_or_create(path: &Path) -> io::Result<Self> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => {
-                let pair = text.trim().split_once(' ');
-                return match pair.map(|(a, b)| (from_hex(a), from_hex(b))) {
-                    Some((Some(private), Some(public))) => Ok(Self { private, public }),
-                    _ => Err(err(format!(
-                        "{} is no key pair (move it away to make a new key, and pair again)",
-                        path.display()
-                    ))),
-                };
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(io::Error::new(
-                    e.kind(),
-                    format!("cannot read the key in {}: {e}", path.display()),
-                ));
-            }
-        }
-        let keypair = snow::Builder::new(NOISE.parse().map_err(err)?)
+    /// A new key pair.
+    pub fn generate() -> io::Result<Self> {
+        let mut keypair = snow::Builder::new(NOISE.parse().map_err(err)?)
             .generate_keypair()
             .map_err(err)?;
-        let private: [u8; 32] = keypair.private.as_slice().try_into().map_err(err)?;
+        let private: Result<[u8; 32], _> = keypair.private.as_slice().try_into();
+        keypair.private.zeroize();
+        let private = private.map_err(err)?;
         let public: [u8; 32] = keypair.public.as_slice().try_into().map_err(err)?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        write_private(path, &format!("{} {}\n", to_hex(&private), to_hex(&public)))?;
         Ok(Self { private, public })
     }
-}
 
-fn write_private(path: &Path, text: &str) -> io::Result<()> {
-    write_atomic(path, text.as_bytes())
-}
-
-/// Numbers the temporary files of this process: two writes of one file at the same
-/// time (two threads, or one an earlier start of the app in the same process left
-/// running) never share a temporary file.
-static TEMPORARY: AtomicU64 = AtomicU64::new(0);
-
-/// Replaces a file in one step: written next to it, to a temporary file of its own
-/// (`<file>.tmp.<process>.<number>`), synced, then renamed over it. A crash or a full
-/// disk mid-write leaves the old file, never a cut-off one. The file is readable by
-/// its owner only (keys, trusted devices, settings).
-pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    let n = TEMPORARY.fetch_add(1, Ordering::Relaxed);
-    let _ = write!(tmp, ".tmp.{}.{n}", std::process::id());
-    let tmp = PathBuf::from(tmp);
-    let written = write_synced(&tmp, data).and_then(|()| std::fs::rename(&tmp, path));
-    if written.is_err() {
-        // A write that failed leaves nothing behind.
-        let _ = std::fs::remove_file(&tmp);
+    /// The key pair a file's `text` holds (`private public`, hex), if it holds one and
+    /// its public key is the one of its private key. A file whose halves do not match
+    /// (edited by hand, or damaged) would pass the handshake with the private key and
+    /// name the other in pairing, so that every pairing failed.
+    pub fn from_text(text: &str) -> Option<Self> {
+        let (private, public) = text.trim().split_once(' ')?;
+        let pair = Self {
+            private: from_hex(private)?,
+            public: from_hex(public)?,
+        };
+        (public_key(&pair.private)? == pair.public).then_some(pair)
     }
-    written
-}
 
-fn write_synced(path: &Path, data: &[u8]) -> io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut f = options.open(path)?;
-    f.write_all(data)?;
-    f.sync_all()
-}
-
-/// Removes the temporary files that writes of `path` cut short (a crash or power cut
-/// between writing and renaming) left next to it: `<file>.tmp.<process>.<number>` of
-/// [`write_atomic`], and `<file>.tmp` of older versions. Those of this process stay:
-/// a write of it may be under way (a thread an earlier start in the same process left
-/// running), and none of them can be left over from a crash. Call it at a start,
-/// before the first write of `path`.
-pub fn remove_leftovers(path: &Path) {
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
-        return;
-    };
-    let dir = if dir.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        dir
-    };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let own = std::process::id().to_string();
-    for entry in entries.flatten() {
-        let file = entry.file_name();
-        let leftover = file
-            .to_str()
-            .and_then(|f| f.strip_prefix(name))
-            .and_then(|rest| rest.strip_prefix(".tmp"))
-            .is_some_and(|rest| match rest.strip_prefix('.') {
-                None => rest.is_empty(),
-                Some(numbers) => numbers.split_once('.').is_some_and(|(process, number)| {
-                    digits(process) && digits(number) && process != own
-                }),
-            });
-        if leftover {
-            let _ = std::fs::remove_file(entry.path());
+    /// The text of its file, the private key in it: to be readable by its owner only.
+    /// It is overwritten with zeros when dropped.
+    pub fn to_text(&self) -> Zeroizing<String> {
+        let mut text = Zeroizing::new(String::with_capacity(64 + 1 + 64 + 1));
+        for half in [&self.private, &self.public] {
+            for b in half {
+                let _ = write!(text, "{b:02x}");
+            }
+            text.push(' ');
         }
+        text.pop();
+        text.push('\n');
+        text
     }
 }
 
-fn digits(s: &str) -> bool {
-    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+impl Drop for Identity {
+    fn drop(&mut self) {
+        self.private.zeroize();
+    }
+}
+
+/// X25519 as the handshake computes it (`snow`'s code): `point` multiplied by
+/// `scalar`, which is clamped first, as X25519 always does. Nothing when `snow` has
+/// no Curve25519 (it always has).
+fn x25519(scalar: &[u8; 32], point: &[u8; 32]) -> Option<[u8; 32]> {
+    let mut dh = DefaultResolver.resolve_dh(&DHChoice::Curve25519)?;
+    dh.set(scalar);
+    let mut shared = [0; 32];
+    dh.dh(point, &mut shared).ok()?;
+    Some(shared)
+}
+
+/// The public key of the X25519 private key `private`.
+fn public_key(private: &[u8; 32]) -> Option<[u8; 32]> {
+    let mut dh = DefaultResolver.resolve_dh(&DHChoice::Curve25519)?;
+    dh.set(private);
+    dh.pubkey().try_into().ok()
+}
+
+/// Whether `key` is an X25519 public key of low order: a point whose multiples are
+/// only a handful of points (orders 1, 2, 4 and 8), in any of its encodings. X25519 of
+/// such a key with any private key is all zeros, so a key exchange with it gives no
+/// secret: whoever presents such a long-term key needs no private key to finish a
+/// handshake as it. No honest device has one (an honest public key is a multiple of
+/// the base point, of prime order), so the handshake refuses such keys, ephemeral and
+/// long-term, and no such key is ever paired or trusted.
+///
+/// The test: every clamped scalar is a multiple of 8, the curve's cofactor, so X25519
+/// with a fixed one gives all zeros exactly for a point of low order. Public data, so
+/// nothing here needs to run in constant time.
+pub fn low_order(key: &[u8; 32]) -> bool {
+    /// Any scalar does; this one is not special.
+    const PROBE: [u8; 32] = [0x5a; 32];
+    x25519(&PROBE, key).is_none_or(|shared| shared == [0; 32])
 }
 
 pub fn to_hex(bytes: &[u8]) -> String {
@@ -171,7 +144,7 @@ pub fn from_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
 
 /// Short human-readable form of a key, for logs and lists.
 pub fn fingerprint(key: &[u8; 32]) -> String {
-    to_hex(&key[..6])
+    to_hex(key.get(..6).unwrap_or(key))
 }
 
 /// A short number for the device whose key is `key`: the first 8 bytes of the key's
@@ -181,49 +154,39 @@ pub fn key_id(key: &[u8; 32]) -> [u8; 8] {
     use sha2::Digest as _;
     let digest = Sha256::digest(key);
     let mut out = [0; 8];
-    out.copy_from_slice(&digest[..8]);
+    for (o, d) in out.iter_mut().zip(digest) {
+        *o = d;
+    }
     out
 }
 
-/// Peer keys this device has paired with, one `hexkey label` per line.
+/// Peer keys this device has paired with, oldest first, and the text they are kept
+/// as: one `hexkey label` per line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrustStore {
-    path: PathBuf,
     entries: Vec<([u8; 32], String)>,
 }
 
 impl TrustStore {
-    /// The store in `path`, empty when there is no file yet (or it cannot be read:
-    /// where that would let strangers in, use [`TrustStore::try_load`]).
-    pub fn load(path: &Path) -> Self {
-        Self::try_load(path).unwrap_or_else(|_| Self {
-            path: path.to_owned(),
-            entries: Vec::new(),
-        })
-    }
-
-    /// The store in `path`, empty when there is no file yet; an error when the file is
-    /// there but cannot be read.
-    pub fn try_load(path: &Path) -> io::Result<Self> {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(e) => {
-                return Err(io::Error::new(
-                    e.kind(),
-                    format!("cannot read {}: {e}", path.display()),
-                ));
-            }
-        };
+    /// The store `text` holds. A line that does not start with a key is left out, and
+    /// so is one whose key is of low order ([`low_order`]), which no device has.
+    pub fn parse(text: &str) -> Self {
         let entries = text
             .lines()
             .filter_map(|l| {
                 let (key, label) = l.split_once(' ').unwrap_or((l, ""));
-                Some((from_hex(key.trim())?, label.trim().to_owned()))
+                let key = from_hex(key.trim()).filter(|k| !low_order(k))?;
+                Some((key, label.trim().to_owned()))
             })
             .collect();
-        Ok(Self {
-            path: path.to_owned(),
-            entries,
+        Self { entries }
+    }
+
+    /// The text that keeps it.
+    pub fn to_text(&self) -> String {
+        self.entries.iter().fold(String::new(), |mut s, (k, l)| {
+            let _ = writeln!(s, "{} {l}", to_hex(k));
+            s
         })
     }
 
@@ -246,11 +209,16 @@ impl TrustStore {
         self.entries.is_empty()
     }
 
-    pub fn add(&mut self, key: [u8; 32], label: &str) -> io::Result<()> {
+    /// Trusts `key`, labelled `label` (on one line), as the newest entry. A key of low
+    /// order ([`low_order`]) is never trusted: `false`, and nothing changes.
+    pub fn add(&mut self, key: [u8; 32], label: &str) -> bool {
+        if low_order(&key) {
+            return false;
+        }
         self.entries.retain(|(k, _)| *k != key);
         let label = label.replace(['\n', '\r'], " ");
         self.entries.push((key, label));
-        self.save()
+        true
     }
 
     /// Every trusted key with its label, oldest first.
@@ -258,40 +226,16 @@ impl TrustStore {
         &self.entries
     }
 
-    /// Stops trusting `key`, once its file says so: if it cannot be written, nothing
-    /// changes (the peer stays trusted, as the file has it).
-    pub fn remove(&mut self, key: &[u8; 32]) -> io::Result<()> {
-        let kept: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|(k, _)| k != key)
-            .cloned()
-            .collect();
-        self.write(&kept)?;
-        self.entries = kept;
-        Ok(())
+    /// Stops trusting `key`. Whether it was trusted.
+    pub fn remove(&mut self, key: &[u8; 32]) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|(k, _)| k != key);
+        self.entries.len() != before
     }
 
-    /// Trusts nobody, once the file says so (see [`TrustStore::remove`]).
-    pub fn clear(&mut self) -> io::Result<()> {
-        self.write(&[])?;
+    /// Trusts nobody.
+    pub fn clear(&mut self) {
         self.entries.clear();
-        Ok(())
-    }
-
-    fn save(&self) -> io::Result<()> {
-        self.write(&self.entries)
-    }
-
-    fn write(&self, entries: &[([u8; 32], String)]) -> io::Result<()> {
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let text = entries.iter().fold(String::new(), |mut s, (k, l)| {
-            let _ = writeln!(s, "{} {l}", to_hex(k));
-            s
-        });
-        write_atomic(&self.path, text.as_bytes())
     }
 }
 
@@ -303,7 +247,7 @@ pub const CONFIRM_LEN: usize = 32;
 /// A random 6-digit pairing code.
 pub fn pairing_code() -> String {
     let mut b = [0u8; 4];
-    getrandom::fill(&mut b).expect("system randomness");
+    random::fill(&mut b);
     format!("{:06}", u32::from_le_bytes(b) % 1_000_000)
 }
 
@@ -313,24 +257,37 @@ pub struct Pairing(Spake2<Ed25519Group>);
 impl Pairing {
     /// Starts pairing with `code`; send the returned message to the other side.
     pub fn start(code: &str) -> (Self, [u8; PAIR_MSG_LEN]) {
-        let digits: String = code.chars().filter(char::is_ascii_digit).collect();
-        let (state, msg) = Spake2::<Ed25519Group>::start_symmetric(
-            &Password::new(digits.as_bytes()),
-            &SpakeId::new(b"prostir pairing v1"),
-        );
-        let msg = msg
-            .try_into()
-            .expect("an Ed25519 SPAKE2 message is 33 bytes");
+        let (state, msg) = begin(code, Spake2::<Ed25519Group>::start_symmetric);
+        let Ok(msg) = msg.try_into() else {
+            unreachable!("an Ed25519 SPAKE2 message is {PAIR_MSG_LEN} bytes");
+        };
         (Self(state), msg)
     }
 
     /// Key shared with the other side if both used the same code (otherwise the keys
-    /// differ and the confirmation tags will not match).
-    pub fn finish(self, peer_msg: &[u8]) -> io::Result<Vec<u8>> {
+    /// differ and the confirmation tags will not match). It is overwritten with zeros
+    /// when dropped; the state `spake2` keeps until then (its random scalar) is not.
+    pub fn finish(self, peer_msg: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
         self.0
             .finish(peer_msg)
+            .map(Zeroizing::new)
             .map_err(|_| err("bad pairing message"))
     }
+}
+
+/// The SPAKE2 exchange keyed by `code`, the way the protocol runs it (its ASCII digits
+/// as the password, the symmetric mode, the identity string), with the random scalar
+/// drawn by `start`: from the system's randomness, or from a fixed seed in the test
+/// that pins the bytes of a pairing.
+fn begin(
+    code: &str,
+    start: impl FnOnce(&Password, &SpakeId) -> (Spake2<Ed25519Group>, Vec<u8>),
+) -> (Spake2<Ed25519Group>, Vec<u8>) {
+    let digits: String = code.chars().filter(char::is_ascii_digit).collect();
+    start(
+        &Password::new(digits.as_bytes()),
+        &SpakeId::new(b"prostir pairing v1"),
+    )
 }
 
 /// Tag proving knowledge of the pairing key, bound to this connection and to `role`.
@@ -340,7 +297,9 @@ pub fn confirmation(
     peer: &PeerInfo,
     own_key: &[u8; 32],
 ) -> [u8; CONFIRM_LEN] {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("any key length");
+    let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(key) else {
+        unreachable!("HMAC takes a key of any length");
+    };
     mac.update(b"prostir confirm v1");
     mac.update(role.as_bytes());
     mac.update(&peer.binding);
@@ -355,25 +314,40 @@ pub fn confirmation(
     mac.finalize().into_bytes().into()
 }
 
-/// Constant-time tag comparison.
+/// Constant-time tag comparison (`subtle`'s, which keeps the compiler from turning it
+/// into one that stops at the first difference). Tags of different lengths do not
+/// match; their lengths are not secret.
 pub fn tags_match(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.ct_eq(b).into()
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::link::Via;
 
-    fn identity(tag: &str) -> Identity {
-        let dir = std::env::temp_dir().join(format!("prostir-test-{}-{tag}", std::process::id()));
-        let id = Identity::load_or_create(&dir.join("key")).unwrap();
-        // Loading again gives the same key.
-        assert_eq!(
-            Identity::load_or_create(&dir.join("key")).unwrap().public,
-            id.public
-        );
-        std::fs::remove_dir_all(dir).unwrap();
+    /// The number of a key of 32 zero bytes (`a_keys_number`).
+    pub(crate) const KEY_ID: &str = "66687aadf862bd77";
+    /// A confirmation tag from fixed inputs (`a_confirmation_is_the_same_in_every_build`).
+    pub(crate) const CONFIRMATION: &str =
+        "d693b35a1f421e0c1843dc615b8c6be03bbbf7260a6c3b6f3cc072f1de238c2e";
+
+    // The pairing of `a_pairing_is_the_same_in_every_build`, as PROTOCOL.md shows it.
+    pub(crate) const PC_MSG: &str =
+        "53af2dac35655f40f511bc2ac6b4261f8dc9e60ddd4cf3d8aa5e4d4c259b1d0ace";
+    pub(crate) const HEADSET_MSG: &str =
+        "531e2cd860ff8408050b8a35dceb14ac1abd0b94f0fe1392126ea4f827f2b473b5";
+    pub(crate) const KEY: &str = "5e5facc988da3b07f4c0a982babde224cdbef25f5a1f6051d87f5ec1c30e7592";
+    pub(crate) const HEADSET_TAG: &str =
+        "5cad7c5cc68bb70c78155b70512a8caf7a7213c701d72a1da48fe718393cafd5";
+    pub(crate) const PC_TAG: &str =
+        "f0ecbfec058ffa304fb7c76c7b36e2b3b08dcae836e47b6d8a0c25204be3bc55";
+
+    fn identity(_tag: &str) -> Identity {
+        let id = Identity::generate().unwrap();
+        // Its text reads as the same key.
+        let again = Identity::from_text(&id.to_text()).unwrap();
+        assert_eq!((again.private, again.public), (id.private, id.public));
         id
     }
 
@@ -390,7 +364,7 @@ mod tests {
     /// A key's number is the start of its SHA-256, the same every time.
     #[test]
     fn a_keys_number() {
-        assert_eq!(to_hex(&key_id(&[0; 32])), "66687aadf862bd77");
+        assert_eq!(to_hex(&key_id(&[0; 32])), KEY_ID);
         assert_eq!(key_id(&[7; 32]), key_id(&[7; 32]));
         assert_ne!(key_id(&[7; 32]), key_id(&[8; 32]));
     }
@@ -449,105 +423,124 @@ mod tests {
     }
 
     #[test]
-    fn trust_store_roundtrip() {
-        let path = std::env::temp_dir().join(format!("prostir-trust-{}", std::process::id()));
-        let mut t = TrustStore::load(&path);
-        assert!(t.is_empty());
-        t.add([7; 32], "Quest 3").unwrap();
-        let t2 = TrustStore::load(&path);
-        assert!(t2.contains(&[7; 32]) && !t2.contains(&[8; 32]));
-        assert_eq!(t2.label(&[7; 32]), Some("Quest 3"));
-        std::fs::remove_file(path).unwrap();
+    fn a_pairing_code_has_six_digits() {
         let code = pairing_code();
         assert_eq!(code.len(), 6);
+        assert!(code.bytes().all(|b| b.is_ascii_digit()));
     }
 
-    /// A removal that cannot be written changes nothing: the store keeps what its file
-    /// keeps.
+    /// A key's text is `private public` in hex; anything else is no key.
     #[test]
-    fn a_removal_not_written_keeps_the_entry() {
-        let dir = std::env::temp_dir().join(format!("prostir-unwritten-{}", std::process::id()));
-        let path = dir.join("paired");
-        let mut t = TrustStore::load(&path);
-        t.add([7; 32], "PC").unwrap();
-        t.add([8; 32], "Other").unwrap();
-        // A folder in the file's place: it cannot be written.
-        std::fs::remove_file(&path).unwrap();
-        std::fs::create_dir_all(path.join("in-the-way")).unwrap();
-        assert!(t.remove(&[7; 32]).is_err());
-        assert!(t.contains(&[7; 32]), "still trusted");
-        assert!(t.clear().is_err());
-        assert_eq!(t.len(), 2);
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn a_keys_text() {
+        let id = Identity::generate().unwrap();
+        let text = id.to_text();
+        assert_eq!(text.len(), 64 + 1 + 64 + 1);
+        assert!(text.ends_with(&format!(" {}\n", to_hex(&id.public))));
+        assert_ne!(
+            Identity::generate().unwrap().public,
+            id.public,
+            "new each time"
+        );
+        // The private key of one pair with the public key of another.
+        let other = Identity::generate().unwrap();
+        let mismatched = format!("{} {}\n", &text[..64], to_hex(&other.public));
+        for broken in [
+            "",
+            "broken\n",
+            &text[..64],
+            &text[..100],
+            &text.replace(' ', ""),
+            &mismatched,
+        ] {
+            assert!(Identity::from_text(broken).is_none(), "{broken:?}");
+        }
+        let again = Identity::from_text(&text).unwrap();
+        assert_eq!((again.private, again.public), (id.private, id.public));
     }
 
-    /// A store or a key that is there but does not read is an error, never an empty
-    /// store or a new key.
+    /// The X25519 public keys of low order, in each of their encodings: 0 and 1, the
+    /// two points of order 8, and p - 1, p and p + 1 (where p = 2^255 - 19), then the
+    /// same with the top bit set, which X25519 ignores. The list is the one libsodium
+    /// and others refuse.
+    pub(crate) const LOW_ORDER: [&str; 14] = [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "0000000000000000000000000000000000000000000000000000000000000080",
+        "0100000000000000000000000000000000000000000000000000000000000080",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b880",
+        "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f11d7",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    ];
+
+    /// Each key of low order is found so, and X25519 of it with any private key, an
+    /// honest device's too, is all zeros: the secret a key exchange with it would give.
+    /// Honest public keys, and a point of large order, are not of low order.
     #[test]
-    fn unreadable_files_fail_closed() {
-        let dir = std::env::temp_dir().join(format!("prostir-closed-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        assert!(TrustStore::try_load(&dir.join("none")).unwrap().is_empty());
-        // A directory where the file should be cannot be read as one.
-        assert!(TrustStore::try_load(&dir).is_err());
-        assert!(Identity::load_or_create(&dir).is_err());
-        let key = dir.join("key");
-        std::fs::write(&key, "broken\n").unwrap();
-        assert!(Identity::load_or_create(&key).is_err());
-        assert_eq!(std::fs::read_to_string(&key).unwrap(), "broken\n", "kept");
-        std::fs::remove_file(&key).unwrap();
-        let made = Identity::load_or_create(&key).unwrap();
-        assert_eq!(Identity::load_or_create(&key).unwrap().public, made.public);
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn keys_of_low_order_are_found() {
+        let honest = Identity::generate().unwrap();
+        for hex in LOW_ORDER {
+            let key = from_hex::<32>(hex).unwrap();
+            assert!(low_order(&key), "{hex}");
+            assert_eq!(x25519(&honest.private, &key), Some([0; 32]), "{hex}");
+            // The same with the second implementation the tests use.
+            let dalek = curve25519_dalek::MontgomeryPoint(key).mul_clamped([0x77; 32]);
+            assert_eq!(dalek.to_bytes(), [0; 32], "{hex}");
+        }
+        for _ in 0..32 {
+            let other = Identity::generate().unwrap();
+            assert!(!low_order(&other.public));
+            assert_ne!(x25519(&honest.private, &other.public), Some([0; 32]));
+        }
+        // 9 is the base point, of prime order.
+        let mut nine = [0; 32];
+        nine[0] = 9;
+        assert!(!low_order(&nine));
     }
 
-    /// A key file that is there but cannot be read as text is an error, and stays as
-    /// it is: a new key in its place would make every paired device a stranger. (A
-    /// directory in the way fails either way, since nothing can be renamed over it.)
+    /// A key of low order is never trusted: not added, and left out of a store's text.
     #[test]
-    fn an_unreadable_key_is_not_replaced() {
-        let dir = std::env::temp_dir().join(format!("prostir-unread-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let key = dir.join("key");
-        let garbled = [0xff, 0xfe, 0x00, 0x80];
-        std::fs::write(&key, garbled).unwrap();
-        assert!(Identity::load_or_create(&key).is_err());
-        assert_eq!(std::fs::read(&key).unwrap(), garbled, "kept as it was");
-        let mut names: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        names.sort();
-        assert_eq!(names, ["key"], "nothing else written");
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn a_key_of_low_order_is_never_trusted() {
+        let mut t = TrustStore::default();
+        assert!(t.add([1; 32], "honest"));
+        for hex in LOW_ORDER {
+            let key = from_hex::<32>(hex).unwrap();
+            assert!(!t.add(key, "low"), "{hex}");
+            assert!(!t.contains(&key));
+        }
+        assert_eq!(t.len(), 1);
+        let text = format!("{} low\n{} honest\n", LOW_ORDER[2], to_hex(&[1; 32]));
+        assert_eq!(
+            TrustStore::parse(&text).entries(),
+            [([1; 32], "honest".to_owned())]
+        );
     }
 
-    /// Every change of the store is on disk at once: a store loaded again after each
-    /// one holds the same keys, in the same order, with the same labels.
+    /// Every change of the store is in its text: the store its text holds has the same
+    /// keys, in the same order, with the same labels.
     #[test]
     fn trust_store_round_trips() {
-        let path = std::env::temp_dir().join(format!("prostir-trust-rt-{}", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let mut t = TrustStore::load(&path);
-        let on_disk = |t: &TrustStore| {
-            let back = TrustStore::try_load(&path).unwrap();
-            assert_eq!(
-                back.entries(),
-                t.entries(),
-                "the file says what the store says"
-            );
-            assert_eq!(back.len(), t.len());
-            assert_eq!(back.is_empty(), t.is_empty());
+        let mut t = TrustStore::default();
+        let in_text = |t: &TrustStore| {
+            let back = TrustStore::parse(&t.to_text());
+            assert_eq!(&back, t, "the text says what the store says");
             back
         };
         assert!(t.is_empty());
         assert_eq!(t.len(), 0);
         assert!(t.entries().is_empty());
+        assert_eq!(t.to_text(), "");
 
-        t.add([1; 32], "Quest 3").unwrap();
-        t.add([2; 32], "Quest 3S").unwrap();
-        t.add([3; 32], "spare\nline").unwrap();
-        let back = on_disk(&t);
+        t.add([1; 32], "Quest 3");
+        t.add([2; 32], "Quest 3S");
+        t.add([3; 32], "spare\nline");
+        let back = in_text(&t);
         assert!(!back.is_empty());
         assert_eq!(back.len(), 3);
         assert_eq!(
@@ -559,13 +552,12 @@ mod tests {
             ],
             "oldest first, a label on one line"
         );
+        assert_eq!(back.label(&[2; 32]), Some("Quest 3S"));
 
         // Added again: one entry, the new label, now the newest; the others stay.
-        t.add([1; 32], "Quest 3 (work)").unwrap();
-        let back = on_disk(&t);
-        assert_eq!(back.len(), 3);
+        t.add([1; 32], "Quest 3 (work)");
         assert_eq!(
-            back.entries(),
+            in_text(&t).entries(),
             [
                 ([2; 32], "Quest 3S".to_owned()),
                 ([3; 32], "spare line".to_owned()),
@@ -574,21 +566,20 @@ mod tests {
         );
 
         // Removed: that one goes, the others stay.
-        t.remove(&[2; 32]).unwrap();
-        let back = on_disk(&t);
+        assert!(t.remove(&[2; 32]));
+        let back = in_text(&t);
         assert_eq!(back.len(), 2);
         assert!(!back.contains(&[2; 32]));
         assert!(back.contains(&[1; 32]) && back.contains(&[3; 32]));
         // Removing a key that is not there changes nothing.
-        t.remove(&[9; 32]).unwrap();
-        assert_eq!(on_disk(&t).len(), 2);
+        assert!(!t.remove(&[9; 32]));
+        assert_eq!(in_text(&t).len(), 2);
 
-        t.clear().unwrap();
-        let back = on_disk(&t);
-        assert!(back.is_empty());
-        assert_eq!(back.len(), 0);
-        assert!(!back.contains(&[1; 32]) && !back.contains(&[3; 32]));
-        std::fs::remove_file(&path).unwrap();
+        t.clear();
+        assert!(in_text(&t).is_empty());
+        // Lines that do not start with a key are left out; a key alone has no label.
+        let odd = TrustStore::parse(&format!("nothex label\n\n{}\n", to_hex(&[4; 32])));
+        assert_eq!(odd.entries(), [([4; 32], String::new())]);
     }
 
     /// Two tags that differ anywhere, by one bit or by several, do not match, even
@@ -631,11 +622,94 @@ mod tests {
             ..low.clone()
         };
         let tag = confirmation(b"shared key", "headset", &high, &[1; 32]);
-        assert_eq!(
-            to_hex(&tag),
-            "d693b35a1f421e0c1843dc615b8c6be03bbbf7260a6c3b6f3cc072f1de238c2e"
-        );
+        assert_eq!(to_hex(&tag), CONFIRMATION);
         assert_eq!(tag, confirmation(b"shared key", "headset", &low, &[2; 32]));
+    }
+
+    /// Randomness that hands out the bytes of a seed in order and has no more: a
+    /// pairing started with it comes out the same every time, and a library that drew
+    /// more than its seed (or drew in another way) would fail the test that uses it.
+    struct Seeded<'a>(&'a [u8]);
+
+    impl rand_core::RngCore for Seeded<'_> {
+        fn next_u32(&mut self) -> u32 {
+            rand_core::impls::next_u32_via_fill(self)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            rand_core::impls::next_u64_via_fill(self)
+        }
+
+        fn fill_bytes(&mut self, dest: &mut [u8]) {
+            let (now, rest) = self.0.split_at(dest.len());
+            dest.copy_from_slice(now);
+            self.0 = rest;
+        }
+
+        fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+            self.fill_bytes(dest);
+            Ok(())
+        }
+    }
+
+    impl rand_core::CryptoRng for Seeded<'_> {}
+
+    /// One side of a pairing whose random scalar comes from `seed` (the library takes
+    /// 64 bytes and reduces them modulo the group's order), and its message.
+    fn seeded(code: &str, seed: &[u8; 64]) -> (Pairing, Vec<u8>) {
+        let (state, msg) = begin(code, |password, id| {
+            Spake2::<Ed25519Group>::start_symmetric_with_rng(password, id, Seeded(seed))
+        });
+        (Pairing(state), msg)
+    }
+
+    /// The bytes of a pairing are part of the protocol: a PC and a headset of different
+    /// builds, and of different versions of the `spake2` crate, have to make the same
+    /// messages and derive the same key and tags from them. Each side's random scalar
+    /// comes from a fixed seed, and each side finishes with the other's message as the
+    /// vectors have it, not as this build made it: a PC of this build pairs with a
+    /// headset of the build that wrote the vectors, and the other way round. PROTOCOL.md
+    /// has the same values. None of them may change without a new protocol revision.
+    #[test]
+    fn a_pairing_is_the_same_in_every_build() {
+        let pc_seed: [u8; 64] = std::array::from_fn(|i| i as u8);
+        let headset_seed: [u8; 64] = std::array::from_fn(|i| 0x40 + i as u8);
+        // The code as the PC reads it from a dialog, and as the headset shows it.
+        let (pc, pc_msg) = seeded("123456", &pc_seed);
+        let (headset, headset_msg) = seeded("123 456", &headset_seed);
+        assert_eq!(to_hex(&pc_msg), PC_MSG);
+        assert_eq!(to_hex(&headset_msg), HEADSET_MSG);
+
+        let pc_key = pc
+            .finish(&from_hex::<PAIR_MSG_LEN>(HEADSET_MSG).unwrap())
+            .unwrap();
+        let headset_key = headset
+            .finish(&from_hex::<PAIR_MSG_LEN>(PC_MSG).unwrap())
+            .unwrap();
+        assert_eq!(to_hex(&pc_key), KEY);
+        assert_eq!(to_hex(&headset_key), KEY);
+
+        // The connection: both long-term keys and the handshake hash.
+        let (pc_static, headset_static) = ([1; 32], [2; 32]);
+        let peer = |key| PeerInfo {
+            key,
+            binding: vec![4; 32],
+            via: Via::Network,
+        };
+        let (of_pc, of_headset) = (peer(pc_static), peer(headset_static));
+        let headset_tag = confirmation(&headset_key, "headset", &of_pc, &headset_static);
+        let pc_tag = confirmation(&pc_key, "pc", &of_headset, &pc_static);
+        assert_eq!(to_hex(&headset_tag), HEADSET_TAG);
+        assert_eq!(to_hex(&pc_tag), PC_TAG);
+        // What each side checks the other's tag against.
+        assert_eq!(
+            headset_tag,
+            confirmation(&pc_key, "headset", &of_headset, &pc_static)
+        );
+        assert_eq!(
+            pc_tag,
+            confirmation(&headset_key, "pc", &of_pc, &headset_static)
+        );
     }
 
     /// A key's fingerprint is the hex of its first six bytes: what the lists show and
@@ -648,71 +722,5 @@ mod tests {
         }
         assert_eq!(fingerprint(&key), "a0a1a2a3a4a5");
         assert_ne!(fingerprint(&key), fingerprint(&[0; 32]));
-    }
-
-    /// Each write has a temporary file of its own, and none stays behind; leftovers of
-    /// writes cut short, old style and new, are removed, and nothing else.
-    #[test]
-    fn temporary_files() {
-        let dir = std::env::temp_dir().join(format!("prostir-atomic-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("settings.txt");
-        let names = || {
-            let mut names: Vec<String> = std::fs::read_dir(&dir)
-                .unwrap()
-                .map(|e| e.unwrap().file_name().into_string().unwrap())
-                .collect();
-            names.sort();
-            names
-        };
-        std::thread::scope(|s| {
-            for i in 0..8 {
-                let path = &path;
-                s.spawn(move || write_atomic(path, format!("{i}\n").as_bytes()).unwrap());
-            }
-        });
-        assert_eq!(names(), ["settings.txt"]);
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.ends_with('\n') && text.len() == 2, "{text:?}");
-        // A directory in the way: the write fails, and leaves no temporary file.
-        std::fs::create_dir(dir.join("busy")).unwrap();
-        assert!(write_atomic(&dir.join("busy"), b"x").is_err());
-        assert_eq!(names(), ["busy", "settings.txt"]);
-        std::fs::remove_dir(dir.join("busy")).unwrap();
-
-        for leftover in [
-            "settings.txt.tmp",
-            "settings.txt.tmp.12.0",
-            "settings.txt.tmp.7.3",
-        ] {
-            std::fs::write(dir.join(leftover), "half a fi").unwrap();
-        }
-        // This process's own may be a write under way.
-        let own = format!("settings.txt.tmp.{}.5", std::process::id());
-        for kept in [
-            "settings.txt.tmpx",
-            "settings.txt.tmp.12",
-            "settings.txt.tmp.x.1",
-            "settings.txt.tmp.12.0.bak",
-            "other.txt.tmp",
-            "settings.txt.old",
-            &own,
-        ] {
-            std::fs::write(dir.join(kept), "").unwrap();
-        }
-        remove_leftovers(&path);
-        let mut kept = vec![
-            "other.txt.tmp".to_owned(),
-            "settings.txt".into(),
-            "settings.txt.old".into(),
-            "settings.txt.tmp.12".into(),
-            "settings.txt.tmp.12.0.bak".into(),
-            "settings.txt.tmp.x.1".into(),
-            "settings.txt.tmpx".into(),
-            own,
-        ];
-        kept.sort();
-        assert_eq!(names(), kept);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

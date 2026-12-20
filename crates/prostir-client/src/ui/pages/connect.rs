@@ -10,6 +10,16 @@ use crate::ui::draw::shapes::{button, rect, text};
 use crate::ui::panel::Panel;
 use crate::ui::state::{OfferWhy, PairingView, UiState};
 
+/// How many of the PCs found the page with no PC yet lists, in its right column.
+pub(super) const FOUND_ON_WELCOME: usize = 5;
+
+/// How many of the PCs found the page of another version lists, under its texts in
+/// the left column. Those texts end low on the page, and under them come the list's
+/// heading, the PCs (60 px each), a blocked PC's three lines and Type IP, all above
+/// the error line: three PCs fit, a fourth would push Type IP into the error line.
+/// The state `update-found` of `ui::tests::overflow` checks it in every language.
+pub(super) const FOUND_UNDER_UPDATE: usize = 3;
+
 impl Panel {
     /// The code to type on the PC, or a keypad for the PC's code.
     pub(super) fn build_pairing(
@@ -30,6 +40,11 @@ impl Panel {
             &l.f("headset-pairing-with", &[("pc", (&p.host).into())]),
         ));
         y += 40.0;
+        // Another headset pairs with the PC: this one dials again by itself.
+        if p.busy {
+            items.push(text(lx, y, 20.0, false, TEXT, l.t("headset-pairing-busy")));
+            return y + 34.0;
+        }
         if p.failed {
             items.push(text(
                 lx,
@@ -119,14 +134,14 @@ impl Panel {
         y + 62.0
     }
 
-    /// PCs found on the network and a keypad for typing an address.
+    /// PCs found on the network (`most` of them) and a keypad for typing an address.
     pub(super) fn build_connection(
         &self,
         s: &UiState,
         items: &mut Vec<Item>,
-        lx: f32,
-        lw: f32,
+        (lx, lw): (f32, f32),
         mut y: f32,
+        most: usize,
     ) -> f32 {
         let l = &s.texts;
         y += 18.0;
@@ -229,7 +244,7 @@ impl Panel {
                 l.t("headset-connect-found"),
             ));
             y += 30.0;
-            for (i, (name, addr)) in s.found.iter().enumerate().take(5) {
+            for (i, (name, addr)) in s.found.iter().enumerate().take(most) {
                 let label = format!("{name}   {addr}");
                 items.push(button(
                     rect(lx, y, lw, 52.0),
@@ -334,7 +349,7 @@ pub(super) fn build_pair_offer(
 }
 
 /// The headset and the PC cannot talk: which one to update, and where (`headset`:
-/// where this build of the headset app is updated).
+/// where this build of the headset app is updated). Where the page goes on.
 pub(super) fn build_update(
     l: &Texts,
     items: &mut Vec<Item>,
@@ -343,7 +358,7 @@ pub(super) fn build_update(
     pc_newer: bool,
     pc_app: &str,
     headset: UpdateHint,
-) {
+) -> f32 {
     let ours = prostir_proto::app_version(env!("CARGO_PKG_VERSION"));
     let mut y = 180.0;
     let title = if pc_newer {
@@ -385,6 +400,7 @@ pub(super) fn build_update(
         MUTED,
         l.t("headset-update-connects-by-itself"),
     ));
+    y + 10.0
 }
 
 /// Prostir's site: the PC part, and which desktops it runs on (kept there, so a new
@@ -459,8 +475,8 @@ pub(super) fn build_welcome(l: &Texts, items: &mut Vec<Item>, x: f32, w: f32, mu
     }
 }
 
-/// The first-run page: how to reach the menu, move and line up monitors, and what
-/// happens when the headset comes off.
+/// The first-run page: how to reach the menu, move and line up monitors, which hand is the
+/// mouse, and what happens when the headset comes off.
 pub(super) fn build_intro(l: &Texts, items: &mut Vec<Item>, x: f32, w: f32) {
     let mut y = 160.0;
     items.push(text(x, y, 28.0, true, TEXT, l.t("headset-intro-title")));
@@ -468,18 +484,21 @@ pub(super) fn build_intro(l: &Texts, items: &mut Vec<Item>, x: f32, w: f32) {
     let tips = [
         ("headset-intro-menu", "headset-intro-menu-text"),
         ("headset-intro-move", "headset-intro-move-text"),
+        ("headset-intro-mouse", "headset-intro-mouse-text"),
         ("headset-intro-line-up", "headset-intro-line-up-text"),
         ("headset-intro-finger", "headset-intro-finger-text"),
         ("headset-intro-off", "headset-intro-off-text"),
     ];
+    // Six cards, and the error line under the button still has its room: the page
+    // is 960 high.
     for (title, tip) in tips {
-        y += 28.0;
-        items.push(Item::Box(rect(x, y, w, 96.0), CARD));
-        items.push(text(x + 24.0, y + 38.0, 23.0, true, TEXT, l.t(title)));
-        items.push(text(x + 24.0, y + 74.0, 20.0, false, MUTED, l.t(tip)));
-        y += 96.0;
+        y += 14.0;
+        items.push(Item::Box(rect(x, y, w, 84.0), CARD));
+        items.push(text(x + 24.0, y + 34.0, 23.0, true, TEXT, l.t(title)));
+        items.push(text(x + 24.0, y + 64.0, 20.0, false, MUTED, l.t(tip)));
+        y += 84.0;
     }
-    y += 36.0;
+    y += 30.0;
     items.push(button(
         rect(x, y, 280.0, 56.0),
         l.t("headset-intro-done"),

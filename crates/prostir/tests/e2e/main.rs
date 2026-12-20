@@ -5,6 +5,7 @@
 //! with x264enc (plugins-ugly), h264parse (plugins-bad) and the base plugins.
 
 mod api;
+mod arrange;
 mod asleep;
 mod control;
 mod cursor;
@@ -19,6 +20,7 @@ mod headset_net;
 mod headsets;
 mod input;
 mod keyframes;
+mod lanes;
 mod link;
 mod mcp;
 mod measure;
@@ -69,8 +71,8 @@ pub fn connect(pc: &Pc, keys: &mut Keys) -> FakeHeadset {
 pub fn session(name: &str, options: &Options) -> (TestDir, Pc, Keys, FakeHeadset) {
     let dir = TestDir::new(name);
     if options.input {
-        // As this version keeps them: a `settings.txt` there (the access line goes in
-        // it) means no `monitors.txt` is moved over.
+        // As this version keeps them: a `settings.txt` there means no `monitors.txt` is
+        // moved over (the access line goes in `headsets.txt`).
         dir.save_screens("next 200\nrow\nscreen 0 640x360\nscreen 1 480x272\n");
         dir.save_settings("mirror off\n");
     } else {
@@ -130,6 +132,7 @@ fn an_unknown_headset_must_pair_first() {
     let pc = Pc::start(
         &dir,
         &Options {
+            pair: true,
             typed_code: Some("314159".into()),
             ..Options::default()
         },
@@ -159,6 +162,48 @@ fn an_unknown_headset_must_pair_first() {
         .unwrap();
 }
 
+/// One pairing window pairs one headset: once the first has paired, a second is told
+/// at once that pairing is not open, and pairs when the person opens it again.
+#[test]
+fn a_second_headset_pairs_once_pairing_is_opened_again() {
+    let dir = TestDir::new("pairing-second");
+    dir.save_monitors(TWO_MONITORS);
+    let mut pc = Pc::start(
+        &dir,
+        &Options {
+            pair: true,
+            typed_code: Some("314159".into()),
+            ..Options::default()
+        },
+    );
+    let mut first = dir.headset_keys();
+    let headset = FakeHeadset::connect(pc.addr, &mut first, Some(&mut || "314159".into()))
+        .unwrap_or_else(|e| panic!("pairing the first: {e}"));
+    headset.disconnect();
+    pc.wait_log(SOON, "a headset paired: the pairing window closes");
+    let mut second = dir.keys_of("second");
+    let asked = Instant::now();
+    match FakeHeadset::connect(pc.addr, &mut second, Some(&mut || "314159".into())) {
+        Err(ConnectError::PairingFailed(why)) => assert!(why.contains("not open"), "{why}"),
+        other => panic!("expected pairing to be closed, got {:?}", other.err()),
+    }
+    assert!(asked.elapsed() < SOON, "told at once");
+    assert_eq!(pc.lines("types the code in").len(), 1, "no dialog for it");
+    pc.tray("pair");
+    pc.wait_log(SOON, "pairing a new headset: from the tray");
+    let mut headset = FakeHeadset::connect(pc.addr, &mut second, Some(&mut || "314159".into()))
+        .unwrap_or_else(|e| panic!("pairing the second: {e}"));
+    headset
+        .wait(START, "every monitor showing", View::all_monitors_show)
+        .unwrap();
+    headset.disconnect();
+    // The first stays paired and connects without a code.
+    let mut again = connect(&pc, &mut first);
+    again
+        .wait(START, "every monitor showing", View::all_monitors_show)
+        .unwrap();
+}
+
 /// A PC without a dialog for the code shows nothing, so the attempts are no wrong
 /// codes: however many times the headset tries, it is told there is no dialog, never
 /// to wait.
@@ -166,7 +211,13 @@ fn an_unknown_headset_must_pair_first() {
 fn attempts_without_a_dialog_on_the_pc_are_no_wrong_codes() {
     let dir = TestDir::new("pairing-no-dialog");
     dir.save_monitors(TWO_MONITORS);
-    let pc = Pc::start(&dir, &Options::default());
+    let pc = Pc::start(
+        &dir,
+        &Options {
+            pair: true,
+            ..Options::default()
+        },
+    );
     let mut keys = dir.headset_keys();
     for attempt in 1..=6 {
         let refused = FakeHeadset::connect(pc.addr, &mut keys, Some(&mut || "314159".into()));
@@ -191,6 +242,7 @@ fn a_headset_that_forgot_the_pc_pairs_again() {
     let pc = Pc::start(
         &dir,
         &Options {
+            pair: true,
             typed_code: Some("161803".into()),
             ..Options::default()
         },
@@ -214,6 +266,7 @@ fn a_pc_that_forgot_the_headset_pairs_again() {
     let pc = Pc::start(
         &dir,
         &Options {
+            pair: true,
             typed_code: Some("141421".into()),
             ..Options::default()
         },
@@ -247,6 +300,7 @@ fn a_layout_with_a_repeated_monitor_is_refused() {
     };
     headset
         .send(&ClientMsg::Arrange {
+            seq: 1,
             rows: vec![Row {
                 entries: vec![entry; 16],
             }],
@@ -407,14 +461,24 @@ fn the_session_opens_with_a_snapshot() {
             v.displays().iter().all(|d| d.desk.is_some())
         })
         .unwrap();
-    let placed = saved::placed(&pc);
-    for d in headset.view().displays() {
-        let desk = d.desk.unwrap();
-        let name = format!("Fake-{}", d.id.0 + 1);
-        assert!(
-            placed.contains(&(name, desk.x, desk.y)),
-            "{desk:?} not in {placed:?}"
-        );
+    // The headset may have them before the line of their placing is read.
+    let wanted: Vec<_> = headset
+        .view()
+        .displays()
+        .iter()
+        .map(|d| {
+            let desk = d.desk.unwrap();
+            (format!("Fake-{}", d.id.0 + 1), desk.x, desk.y)
+        })
+        .collect();
+    let until = Instant::now() + SOON;
+    loop {
+        let placed = saved::placed(&pc);
+        if wanted.iter().all(|w| placed.contains(w)) {
+            break;
+        }
+        assert!(Instant::now() < until, "{wanted:?} not in {placed:?}");
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -528,6 +592,8 @@ fn taking_the_headset_off_pauses_and_then_ends_the_session() {
     let mut back = connect(&pc, &mut keys);
     back.wait(START, "every monitor showing", View::all_monitors_show)
         .unwrap();
+    // It may show before the line of its making is read.
+    pc.wait_log_after(SOON, "fake desktop: created Fake-1 ", 1);
     assert_eq!(pc.count_log("fake desktop: created Fake-1 "), 2);
 }
 
@@ -890,4 +956,62 @@ fn a_codec_switch_restarts_every_stream() {
             assert_eq!(same, (Codec::H264, false));
         }
     }
+}
+
+/// The tray's "Forget paired headsets" when `headsets.txt` cannot be written: the
+/// sessions end all the same, and a notification says it is not saved yet (a restart
+/// would trust the headsets again).
+#[test]
+fn forgetting_the_headsets_unsaved_is_said() {
+    let (dir, mut pc, _keys, mut headset) = session("forget-unsaved", &Options::default());
+    dir.block("headsets.txt");
+    pc.tray("forget");
+    headset.wait_closed(SOON).unwrap();
+    pc.wait_log(SOON, "notification: Paired headsets not saved");
+}
+
+/// `prostir ctl forget --all` when `headsets.txt` cannot be written: the sessions end,
+/// and it fails, saying so; asked again once the file can be written, it is done.
+#[test]
+fn forgetting_all_unsaved_is_said_until_saved() {
+    let (dir, pc, _keys, mut headset) = session("forget-all-unsaved", &Options::default());
+    dir.block("headsets.txt");
+    let Some(first) = pc.ctl(&["forget", "--all"]) else {
+        return;
+    };
+    assert_ne!(first.code, 0, "{first:?}");
+    assert!(first.err.contains("not saved yet"), "{first:?}");
+    headset.wait_closed(SOON).unwrap();
+    dir.unblock("headsets.txt");
+    let again = pc.ctl(&["forget", "--all"]).unwrap();
+    assert_eq!(again.code, 0, "{again:?}");
+}
+
+/// `prostir ctl forget` when `headsets.txt` cannot be written: it fails, saying so;
+/// asked again (the headset is not paired any more), it says the same while the file
+/// is still not written, and once the writer got it on disk on its own, that no such
+/// headset is paired.
+#[test]
+fn forgetting_a_headset_unsaved_is_said_until_saved() {
+    let (dir, pc, keys, mut headset) = session("forget-one-unsaved", &Options::default());
+    let key = prostir_proto::secure::to_hex(&keys.identity.public);
+    dir.block("headsets.txt");
+    let Some(first) = pc.ctl(&["forget", &key]) else {
+        return;
+    };
+    assert_ne!(first.code, 0, "{first:?}");
+    assert!(first.err.contains("not saved yet"), "{first:?}");
+    headset.wait_closed(SOON).unwrap();
+    let again = pc.ctl(&["forget", &key]).unwrap();
+    assert!(again.err.contains("not saved yet"), "{again:?}");
+    dir.unblock("headsets.txt");
+    let started = Instant::now();
+    while !dir.saved("headsets.txt").starts_with("version") {
+        assert!(started.elapsed() < START, "not written on its own");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!dir.saved("headsets.txt").contains(&key));
+    let last = pc.ctl(&["forget", &key]).unwrap();
+    assert_ne!(last.code, 0, "{last:?}");
+    assert!(!last.err.contains("not saved yet"), "{last:?}");
 }

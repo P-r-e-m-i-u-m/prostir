@@ -153,6 +153,7 @@ fn questmon_pairing(mode: &str) -> PairingView {
             "4829".into()
         },
         failed: mode == "failed",
+        busy: mode == "busy",
     }
 }
 
@@ -163,7 +164,9 @@ fn questmon_pairing(mode: &str) -> PairingView {
 )]
 fn texts(code: &str) -> (Texts, Vec<Known>) {
     let qps: &'static str = Box::leak(prostir::lang::pseudo(BUILTIN[0].1).into_boxed_str());
-    let mut loader = Loader::with(&[BUILTIN[0], BUILTIN[1], ("qps", qps)], Vec::new());
+    let mut files = BUILTIN.to_vec();
+    files.push(("qps", qps));
+    let mut loader = Loader::with(&files, Vec::new());
     let texts = loader.load(Lang::new(code).unwrap_or(Lang::FALLBACK));
     // The pseudo-language is listed only while it is shown.
     let mut languages = loader.languages();
@@ -336,6 +339,7 @@ fn main() {
         panorama_available: true,
         custom_available: false,
         curve_available: true,
+        curve_own: false,
         keyboard_available: true,
         keyboard_tracking: false,
         keyboard_follows: false,

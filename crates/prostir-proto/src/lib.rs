@@ -59,8 +59,16 @@
 //! What the headset asks the PC to change goes in [`ClientMsg::Request`], answered by
 //! exactly one [`HostMsg::Reply`] ([`request`]); the parts it changed come before it.
 
-// Everything here parses data from the network: no unsafe code at all.
+// Everything here parses data from the network: no unsafe code at all, and no index
+// or slice that can panic (`get`, `split_at_checked` and the like instead), so no bytes
+// a peer sends can panic a reader (the fuzz targets in `fuzz/` look for any that
+// would). The tests index freely.
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::indexing_slicing))]
+// No `unwrap` or `expect` outside tests (a panic is `unreachable!` or `assert!` with a
+// message, a poisoned lock is recovered by `sync::lock`), and a clone of an `Arc` or
+// `Rc` is written `Arc::clone(&x)`. Tests are exempt through `clippy.toml`.
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::clone_on_ref_ptr)]
 
 pub mod discovery;
 pub mod handshake;
@@ -74,6 +82,9 @@ pub mod stats;
 pub mod timecode;
 pub mod volume;
 pub mod wire;
+
+mod random;
+mod sync;
 
 use std::io::{self, Read, Write};
 
@@ -113,7 +124,7 @@ pub fn compatible(version: u32, min: u32) -> bool {
 /// messages: the revision in their app versions ([`app_version`]) lets the PC turn a
 /// build of another revision away with a clear word instead of a session that fails to
 /// parse. `None` in released builds, where the protocol version alone decides.
-pub const PROTO_REVISION: Option<u32> = Some(10);
+pub const PROTO_REVISION: Option<u32> = Some(11);
 
 /// What a development build says after its revision when its keys change every 64
 /// records (feature `rekey-often`, for the end-to-end tests): `r64`, so that it and
@@ -140,7 +151,8 @@ pub fn app_version(base: &str) -> String {
 fn tag_of(app: &str) -> Option<(u32, &str)> {
     let tag = app.rsplit_once("+p")?.1;
     let digits = tag.find(|c: char| !c.is_ascii_digit()).unwrap_or(tag.len());
-    Some((tag[..digits].parse().ok()?, &tag[digits..]))
+    let (number, rest) = tag.split_at_checked(digits)?;
+    Some((number.parse().ok()?, rest))
 }
 
 /// The message revision a peer's app version carries (`0.2.0-dev+p5` gives 5); `None`
@@ -256,6 +268,34 @@ impl HeadsetGoodbye {
             1 => Self::Quit,
             2 => Self::Forgotten,
             3 => Self::OtherPc,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Why the PC made no pairing attempt for a `PairBegin` ([`HostMsg::PairResult`]'s
+/// `reason`). A code a reader does not know reads as [`PairRefusal::Other`], so a new
+/// reason needs no new protocol version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairRefusal {
+    /// None said: the codes did not match, or the PC gave no reason (no code was
+    /// typed there, wrong codes pause pairing), or it is older.
+    Other = 0,
+    /// Another headset pairs with the PC now: asking again a little later may work.
+    Busy = 1,
+    /// Pairing is closed on the PC: the person there has to open it first.
+    Closed = 2,
+}
+
+impl PairRefusal {
+    pub fn code(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::Busy,
+            2 => Self::Closed,
             _ => Self::Other,
         }
     }
@@ -481,7 +521,13 @@ wire_enum! {
             shape: u32,
         },
         /// Whether the codes matched: the PC's confirmation tag if they did.
-        12 => PairResult { tag: Option<[u8; secure::CONFIRM_LEN]> },
+        12 => PairResult {
+            tag: Option<[u8; secure::CONFIRM_LEN]>,
+            /// Why the PC made no attempt, when it made none (a [`PairRefusal`] code;
+            /// 0 when it said none, ran the attempt, or is older). Missing: 0.
+            #[wire(late)]
+            reason: u8,
+        },
     }
 }
 
@@ -550,10 +596,16 @@ wire_enum! {
         },
         /// Up stream `up` ended.
         154 => UpEnd { up: u8 },
-        /// How the displays stand around the user, for the desktop's arrangement: rows
-        /// from top to bottom (see [`state::Row`]); the PC lays its outputs out to match.
-        /// At most [`MAX_DISPLAYS`] displays in all rows together, each once.
+        /// Where the person wants the displays on the PC's desktop, from how they stand
+        /// around the user: rows from top to bottom (see [`state::Row`]) and where each
+        /// display would go. What the desktop became is the PC's to say
+        /// ([`state::Display::desk`]); [`state::Displays::arranged`] names the newest
+        /// `Arrange` it answers. At most [`MAX_DISPLAYS`] displays in all rows together,
+        /// each once.
         160 => Arrange {
+            /// This `Arrange`'s number in the session: 1 for the first, one more for
+            /// each after it.
+            seq: u32,
             #[wire(max = MAX_DISPLAYS)]
             rows: Vec<Row>,
         },
@@ -832,7 +884,8 @@ impl HostMsg {
     }
 
     /// The message's bytes, to send in packets. Frame data and sound move into them
-    /// as they are.
+    /// as they are, and the fields before them are written in place, so a frame or a
+    /// slice of sound takes no new memory.
     pub fn encode(self) -> io::Result<Encoded> {
         match self {
             HostMsg::Frame {
@@ -843,20 +896,27 @@ impl HostMsg {
                 pts_us,
                 data,
             } => {
-                let mut head = Vec::with_capacity(FRAME_HEAD);
+                // The fields as `Wire` writes them, in an array: no memory taken.
+                let mut head = [0u8; FRAME_HEAD];
                 let flags = if keyframe { FRAME_KEYFRAME } else { 0 };
-                id.put(&mut head)
-                    .and_then(|()| generation.put(&mut head))
-                    .and_then(|()| seq.put(&mut head))
-                    .and_then(|()| flags.put(&mut head))
-                    .and_then(|()| pts_us.put(&mut head))
-                    .map_err(unsendable)?;
+                let fields =
+                    id.0.to_le_bytes()
+                        .into_iter()
+                        .chain(generation.0.to_le_bytes())
+                        .chain(seq.to_le_bytes())
+                        .chain([flags])
+                        .chain(pts_us.to_le_bytes());
+                for (h, b) in head.iter_mut().zip(fields) {
+                    *h = b;
+                }
                 Encoded::new(tag::FRAME, &head, data)
             }
             HostMsg::Audio { seq, at, pcm } => {
                 let mut head = [0u8; AUDIO_HEAD];
-                head[..4].copy_from_slice(&seq.to_le_bytes());
-                head[4..].copy_from_slice(&at.to_le_bytes());
+                let fields = seq.to_le_bytes().into_iter().chain(at.to_le_bytes());
+                for (h, b) in head.iter_mut().zip(fields) {
+                    *h = b;
+                }
                 Encoded::new(tag::AUDIO, &head, pcm)
             }
             other => {
@@ -936,21 +996,38 @@ impl HostMsg {
     /// the PC may not be trusted yet, so a message over 64 KiB is an error. Messages
     /// from a newer PC are skipped.
     pub fn read_setup(r: &mut impl Read) -> io::Result<Self> {
-        Self::read_within(r, MAX_SETUP_PAYLOAD)
-    }
-
-    fn read_within(r: &mut impl Read, max: u32) -> io::Result<Self> {
         loop {
-            let (tag, len) = read_header(r, max)?;
-            if !Self::TAGS.contains(&tag) {
-                skip(r, len)?;
-                continue;
-            }
-            let m = Message::from_payload(tag, read_bytes(r, len)?, host_head(tag));
-            if let Some(msg) = Self::from_message(m)? {
+            if let Some(msg) = Self::read_setup_one(r)? {
                 return Ok(msg);
             }
         }
+    }
+
+    /// The next message from the PC as [`HostMsg::read_setup`] reads it, `None` for
+    /// one of a newer PC, skipped: a reader that must not wait for ever counts them.
+    pub fn read_setup_one(r: &mut impl Read) -> io::Result<Option<Self>> {
+        Self::read_one_within(r, MAX_SETUP_PAYLOAD)
+    }
+
+    /// Any message from the PC read as one stream, of at most `max` bytes: for the
+    /// tests, which read the session's messages so too.
+    #[cfg(test)]
+    fn read_within(r: &mut impl Read, max: u32) -> io::Result<Self> {
+        loop {
+            if let Some(msg) = Self::read_one_within(r, max)? {
+                return Ok(msg);
+            }
+        }
+    }
+
+    fn read_one_within(r: &mut impl Read, max: u32) -> io::Result<Option<Self>> {
+        let (tag, len) = read_header(r, max)?;
+        if !Self::TAGS.contains(&tag) {
+            skip(r, len)?;
+            return Ok(None);
+        }
+        let m = Message::from_payload(tag, read_bytes(r, len)?, host_head(tag));
+        Self::from_message(m)
     }
 
     /// The message with `tag` whose fields are `payload`, checked (see
@@ -1065,9 +1142,12 @@ impl ClientMsg {
         match self {
             ClientMsg::Up { up, seq, at, data } => {
                 let mut head = [0u8; UP_HEAD];
-                head[0] = up;
-                head[1..5].copy_from_slice(&seq.to_le_bytes());
-                head[5..].copy_from_slice(&at.to_le_bytes());
+                let fields = std::iter::once(up)
+                    .chain(seq.to_le_bytes())
+                    .chain(at.to_le_bytes());
+                for (h, b) in head.iter_mut().zip(fields) {
+                    *h = b;
+                }
                 Encoded::new(tag::UP, &head, data)
             }
             other => {
@@ -1186,7 +1266,7 @@ impl ClientMsg {
     fn check(&self) -> Result<(), WireError> {
         match self {
             // Each display once, so the order the PC makes from it fits in a message.
-            Self::Arrange { rows } => state::check_rows(rows),
+            Self::Arrange { rows, .. } => state::check_rows(rows),
             Self::HeadsetCaps { part } => part.check(),
             Self::DecoderPixels { part } => part.check(),
             Self::Volume { part } => part.check(),

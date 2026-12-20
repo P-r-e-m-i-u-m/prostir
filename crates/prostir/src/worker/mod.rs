@@ -37,7 +37,7 @@ use prostir_layout::desk;
 use prostir_proto::Codec;
 use prostir_proto::state::{DeskRect, ErrorCode};
 
-use crate::encoder::{Backend, EncoderConfig};
+use crate::encoder::{Backend, EncoderConfig, NotOpened};
 use crate::events::EventSink;
 use crate::platform::{DesktopCaps, MonitorSpec, OutputKey, PhysicalDisplay, Scales, WindowList};
 use crate::router::Router;
@@ -105,8 +105,9 @@ pub struct Wanted {
     pub layout: Layout,
     /// A display of the PC is to be shown: switch one on where none is.
     pub wake_physical: bool,
-    /// The mouse pointer is left out of the pictures and told to the router apart
-    /// (where the desktop can), since every headset with a session draws it.
+    /// The mouse pointer is left out of the pictures and told apart to the pointer's
+    /// sender (`CursorTx`, where the desktop can), since every headset with a session
+    /// draws it.
     pub cursor_apart: bool,
 }
 
@@ -114,11 +115,33 @@ pub struct Wanted {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct JobId(pub u64);
 
+/// How a stream broke: why, and whether its source lost its stream (the desktop's)
+/// rather than its encoder failing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Broke {
+    pub why: String,
+    pub by_source: bool,
+}
+
+/// What an encoder says of itself that the worker, its owner, puts right. The
+/// encoder's own thread hands it straight to the worker's inbox (see
+/// `run::encoders::encoder_sink`), so the worker hears of it at once, not at its next
+/// look after the outputs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EncoderNews {
+    /// It broke: the stream is started again by itself, the others go on (see
+    /// `Worker::check_closed`).
+    Broke(Broke),
+    /// It did not open: the stream goes on with the next encoder for it, or tries the
+    /// same once more (see `Worker::retry_unopened`).
+    Unopened(NotOpened),
+}
+
 /// Something to do once.
 #[derive(Debug)]
 pub enum Job {
     /// The housekeeping of a live PC (about twice a second): outputs another program
-    /// resized or the desktop closed, encoders that did not open, the primary output,
+    /// resized or the desktop closed, the encoders' limits seen, the primary output,
     /// window panels whose window left, the PC's own displays.
     Tick,
     /// Which output the user works on ([`Done::Focus`]).
@@ -145,6 +168,15 @@ pub enum Job {
         job: JobId,
         id: ScreenId,
         until: Instant,
+    },
+    /// What the encoder numbered `encoder` (see `Worker::start_encoder`) of screen `id`
+    /// said of itself. Never joins another: each is news of its own, and it is dropped
+    /// unless that encoder is still the screen's when the worker takes it (one stopped,
+    /// left behind, or that never got to run is no news of the one there now).
+    Encoder {
+        id: ScreenId,
+        encoder: u64,
+        news: EncoderNews,
     },
 }
 
@@ -311,8 +343,12 @@ pub enum Done {
     /// Nothing left to do of what was handed over, up to the count given (see
     /// `Inbox::want`).
     Settled(u64),
-    /// The worker put everything back and ended.
-    Gone,
+    /// The worker ended: it put everything back, or (`panicked`) it panicked, its
+    /// outputs and encoders gone with it but the desktop not put back. Said once, last,
+    /// however it ends (see `run::EndDesk`).
+    Gone {
+        panicked: bool,
+    },
 }
 
 /// What the worker starts from.
@@ -387,6 +423,40 @@ pub struct Desk {
     generation: u64,
     /// How many things were handed over.
     posted: u64,
+    /// How many of them the worker did (its newest [`Done::Settled`]).
+    done: u64,
+}
+
+/// A moment in what the control loop handed a worker over: [`Desk::did`] says once the
+/// worker did everything handed over by then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    generation: u64,
+    posted: u64,
+}
+
+#[cfg(test)]
+impl Desk {
+    /// A worker that does nothing, for tests of the control loop: nothing connects to
+    /// the desktop, and what is handed over stays in its inbox.
+    pub(crate) fn idle() -> Self {
+        Self {
+            inbox: Arc::default(),
+            steps: Arc::default(),
+            gone: Arc::default(),
+            dog: Watchdog::default(),
+            sent: None,
+            last_job: 0,
+            generation: 0,
+            posted: 0,
+            done: 0,
+        }
+    }
+
+    /// The state wanted of the desktop, as last handed over.
+    pub(crate) fn sent(&self) -> Option<&Wanted> {
+        self.sent.as_ref()
+    }
 }
 
 impl Desk {
@@ -424,6 +494,7 @@ impl Desk {
             last_job: 0,
             generation,
             posted: 0,
+            done: 0,
         }
     }
 
@@ -457,9 +528,25 @@ impl Desk {
     /// The worker did all it was given up to `upto`: once that is all, it waits for
     /// nothing.
     pub fn settled(&mut self, upto: u64) {
+        self.done = self.done.max(upto);
         if upto >= self.posted {
             self.dog.settled();
         }
+    }
+
+    /// Now, in what was handed over.
+    pub fn mark(&self) -> Mark {
+        Mark {
+            generation: self.generation,
+            posted: self.posted,
+        }
+    }
+
+    /// Whether the worker did everything handed over by `mark`: the layout and the
+    /// outputs it asked for are what the desktop has now (or what it refused). A mark
+    /// of a worker let go since counts as done: this one starts from what there is.
+    pub fn did(&self, mark: Mark) -> bool {
+        mark.generation != self.generation || self.done >= mark.posted
     }
 
     /// A number for a job whose answer someone waits for.

@@ -51,6 +51,7 @@ impl Model {
                         frame: p.frame,
                         rows: p.rows,
                         shown_places,
+                        bends: p.bends,
                         ..ProfileSwitch::new(req, p.places)
                     };
                     (pc, switch)

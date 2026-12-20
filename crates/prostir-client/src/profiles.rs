@@ -1,6 +1,7 @@
 //! Profiles: saved arrangements, switched to with one press. A profile keeps which
 //! monitors there are (their sizes and scales, the primary one, the PC's own displays
-//! shown) and where they stand, nothing more: cinema, the background, the curve and
+//! shown), where they stand and those bent by hand, nothing more: cinema, the
+//! background, the menu's curve and
 //! the preset are settings over whatever profile is on, and stay as they are when one
 //! is switched to. A list of up to [`MAX_PROFILES`] in the order the menu shows them,
 //! each with the name given it from the PC, or none (the menu then calls it by its
@@ -123,6 +124,9 @@ pub struct Profile {
     /// neighbours while they are moved about (see `prostir_layout::rows`). Only with
     /// places.
     pub rows: Vec<Vec<usize>>,
+    /// The monitors bent by hand, by place in `monitors`, each with its own angle
+    /// (radians): the others follow the menu's curve. With or without places.
+    pub bends: Vec<(usize, f32)>,
     /// The lines of its section this version does not know (a newer version's), as
     /// they were read: written back after the others. The profile saved over from
     /// the current setup has none (a new snapshot, the old lines may be out of
@@ -131,7 +135,7 @@ pub struct Profile {
     pub extra: Vec<String>,
     /// What follows the words this version reads on a line of its section (a field a
     /// newer version added to the end of a place, a frame, a shown display), by the
-    /// start of the line (`place 1`, `shown-place KEY`, `shown KEY`, `frame`): put
+    /// start of the line (`place 1`, `shown-place KEY`, `shown KEY`, `frame`, `bend 1`): put
     /// back on that line when it is written. Goes the way `extra` does.
     pub tails: BTreeMap<String, String>,
 }
@@ -227,6 +231,11 @@ impl Profile {
                 .map(|_| ProfileFrame { tilt, radius }),
             places: places.unwrap_or_default(),
             rows,
+            bends: monitors
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| Some((i, layout::own_angle(*arrangement.bends.get(&m.0)?)?)))
+                .collect(),
             extra: Vec::new(),
             tails: BTreeMap::new(),
         }
@@ -282,6 +291,12 @@ impl Profile {
         if let Some(f) = self.frame.filter(|_| !self.places.is_empty()) {
             let _ = writeln!(out, "frame {} {}", f.tilt, f.radius);
             self.tail_of(out, || "frame".to_owned());
+        }
+        // Lines of their own, in degrees as `layout.txt` has them: a version before
+        // these passes them over.
+        for (i, angle) in &self.bends {
+            let _ = writeln!(out, "bend {i} {}", layout::degrees(*angle));
+            self.tail_of(out, || format!("bend {i}"));
         }
         if !self.rows.is_empty() {
             out.push_str("rows ");
@@ -351,6 +366,7 @@ struct Draft {
     frame: Option<ProfileFrame>,
     rows: Option<Vec<Vec<usize>>>,
     auto: Option<Vec<usize>>,
+    bends: Vec<(usize, f32)>,
     /// The lines it does not know, as they were.
     extra: Vec<String>,
     /// What follows the words it reads on a line, by the start of the line.
@@ -434,6 +450,20 @@ impl Draft {
                     self.rows.is_some()
                 }
             }
+            // One whose angle is not one (or a second for a monitor) says nothing: the
+            // monitor follows the menu's curve, and the profile is read.
+            "bend" => {
+                let mut words = rest.splitn(3, ' ');
+                let i = words.next().and_then(|i| i.parse::<usize>().ok());
+                let angle = words.next().and_then(layout::parse_angle);
+                if let Some((i, angle)) = i.zip(angle)
+                    && !self.bends.iter().any(|b| b.0 == i)
+                {
+                    self.bends.push((i, angle));
+                    self.keep_tail(format!("bend {i}"), words.next().unwrap_or(""));
+                }
+                true
+            }
             "auto" => {
                 self.auto.is_none() && {
                     self.auto = rest
@@ -485,6 +515,10 @@ impl Draft {
         if auto.last().is_some_and(|&i| i >= n) {
             auto.clear();
         }
+        // Monitors it has, in their order.
+        let mut bends = self.bends;
+        bends.retain(|b| b.0 < n);
+        bends.sort_by_key(|b| b.0);
         // In the order of `shown`, each shown display once.
         let shown_places = self
             .shown
@@ -502,6 +536,7 @@ impl Draft {
             frame: self.frame.filter(|_| !self.places.is_empty()),
             places: self.places.into_iter().map(|p| p.1).collect(),
             rows,
+            bends,
             extra: self.extra,
             tails: self.tails,
         })
@@ -772,6 +807,7 @@ mod tests {
                 radius: 1.3,
             }),
             rows: vec![vec![0, 1], vec![2]],
+            bends: Vec::new(),
             extra: Vec::new(),
             tails: BTreeMap::new(),
         }
@@ -880,6 +916,7 @@ mod tests {
                 radius: 1.35,
             }),
             rows: Vec::new(),
+            bends: Vec::new(),
             extra: Vec::new(),
             tails: BTreeMap::new(),
         });
@@ -1008,10 +1045,11 @@ mod tests {
         };
         let live = Arrangement {
             placements: std::iter::once((7, place(0.0))).collect(),
-            sizes: std::collections::HashMap::new(),
+            sizes: BTreeMap::new(),
             center: Some(saved_at),
             radius: Some(1.4),
             tilt: 0.0,
+            bends: BTreeMap::new(),
         };
         let shown = vec![
             (key(1), Some(mirror)),
@@ -1051,7 +1089,7 @@ mod tests {
         assert_eq!(p.shown_places.len(), 1);
         // No place for the monitor: none for the display, no frame.
         let nowhere = Arrangement {
-            placements: std::collections::HashMap::new(),
+            placements: BTreeMap::new(),
             ..live
         };
         let p = Profile::of(&monitors, None, shown, &nowhere, None, &[]);
@@ -1204,11 +1242,11 @@ mod tests {
         let bad = "monitors *2560x1440\nmonitors *1x1\nlens 2\n";
         let text = format!(
             "format 2\nfirst 1\nsecond 2\n[0]\n{good}\n[x]\nlens 3\n{good}\n[1]\n{bad}\
-             \n[2]\n{good}bend 4\n"
+             \n[2]\n{good}roll 4\n"
         );
         let (slots, skipped) = parse(&text).unwrap();
         assert_eq!(slots.len(), 2);
-        assert_eq!(slots[1].extra, ["bend 4"]);
+        assert_eq!(slots[1].extra, ["roll 4"]);
         // The two sections, once each, at their `[n]` lines.
         assert_eq!((skipped.count, skipped.first), (2, Some(7)));
         assert_eq!(skipped.kept.head_str(), "first 1\nsecond 2\n");
@@ -1219,7 +1257,7 @@ mod tests {
         kept.apply(&mut written);
         assert_eq!(
             written,
-            format!("format 2\nfirst 1\nsecond 2\n\n[0]\n{good}\n[1]\n{good}bend 4\n{whole}")
+            format!("format 2\nfirst 1\nsecond 2\n\n[0]\n{good}\n[1]\n{good}roll 4\n{whole}")
         );
         // Again: the same profiles, the same lines kept, the same text.
         let (again, skipped) = parse(&written).unwrap();
@@ -1244,7 +1282,7 @@ mod tests {
                     place 1 1 0 -0.9 0 0 0 1 0.43 a b c\n\
                     shown-place 0123456789abcdef:100 0 -0.8 -1 0 0 0 1 0.6 note\n\
                     frame 0 1.3 soft edge\n\
-                    rows 0 1\nbend 4\n";
+                    rows 0 1\nroll 4\n";
         let (mut slots, skipped) = parse(text).unwrap();
         assert!(skipped.is_empty() && skipped.kept.is_empty());
         let p = &slots[0];
@@ -1274,10 +1312,11 @@ mod tests {
         // Nothing of it with the current setup saved over it.
         let live = Arrangement {
             placements: std::iter::once((7, place(0.0))).collect(),
-            sizes: std::collections::HashMap::new(),
+            sizes: BTreeMap::new(),
             center: Some((Vec3::ZERO, 0.0)),
             radius: Some(1.3),
             tilt: 0.0,
+            bends: BTreeMap::new(),
         };
         let saved = Profile::of(
             &[(7_u32, Mode::new(2560, 1440))],
@@ -1316,10 +1355,11 @@ mod tests {
         let room = [(7, place(-0.4)), (9, place(0.6))];
         let live = Arrangement {
             placements: room.into_iter().collect(),
-            sizes: std::collections::HashMap::new(),
+            sizes: BTreeMap::new(),
             center: Some(saved_at),
             radius: Some(1.4),
             tilt: 0.0,
+            bends: BTreeMap::new(),
         };
         for tilt in [0.0, layout::OVERHEAD_PITCH] {
             let p = Profile::of(
@@ -1371,15 +1411,11 @@ mod tests {
     /// that is not one), what is saved is read back whole: nothing passed over.
     #[test]
     fn any_profile_saved_reads_back() {
-        struct Rng(u64);
-        impl Rng {
-            fn next(&mut self) -> u64 {
-                self.0 = self
-                    .0
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                self.0 >> 33
-            }
+        use crate::test_rng::Rng;
+        trait Float {
+            fn float(&mut self) -> f32;
+        }
+        impl Float for Rng {
             fn float(&mut self) -> f32 {
                 match self.next() % 12 {
                     0 => f32::NAN,
@@ -1399,7 +1435,7 @@ mod tests {
                     (i, Mode { w, h, scale })
                 })
                 .collect();
-            let mut placements = std::collections::HashMap::new();
+            let mut placements = BTreeMap::new();
             for m in &monitors {
                 if rng.next().is_multiple_of(20) {
                     continue;
@@ -1413,10 +1449,11 @@ mod tests {
             }
             let live = Arrangement {
                 placements,
-                sizes: std::collections::HashMap::new(),
+                sizes: BTreeMap::new(),
                 center: Some((Vec3::new(rng.float(), 1.0, 0.0), rng.float())),
                 radius: Some(rng.float()),
                 tilt: rng.float(),
+                bends: BTreeMap::new(),
             };
             let rows = vec![(0..n as u32).collect()];
             let p = Profile::of(&monitors, Some(0), Vec::new(), &live, None, &rows);

@@ -22,11 +22,15 @@ prostir-api = { path = "crates/prostir-api" }
 prostir-lang = { path = "crates/prostir-lang" }
 prostir-window = { path = "crates/prostir-window" }
 prostir-testkit = { path = "crates/prostir-testkit" }
+prostir-files = { path = "crates/prostir-files" }
 anyhow = "1"
 env_logger = "0.11"
 # `libm`: glam's sin, atan2 and the like are the pure Rust ones, the same bits on every
 # C library and operating system, not the C library's (see `prostir_layout::m`).
-glam = { version = "0.30", features = ["libm"] }
+# `scalar-math`: one code for every CPU, with each multiplication and addition rounded
+# on its own, so the layout gives the same bits on x86 and ARM (SSE2 and NEON differ,
+# and NEON, or x86 built with the `fma` target feature, fuses them).
+glam = { version = "0.34", features = ["libm", "scalar-math"] }
 libc = "0.2"
 # Exactly this one: the pinned results in `prostir_layout::m`'s tests are made with it,
 # and another libm is a commit of its own that pins them again.
@@ -39,9 +43,13 @@ zbus = { version = "5", default-features = false, features = ["blocking-api", "a
 
 # Our own code lightly optimised in debug builds (still quick to build, with debug
 # assertions), the dependencies fully: they build once, and GStreamer's bindings,
-# egui and the encryption are much faster so.
+# egui and the encryption are much faster so. Debug information: line tables only, so
+# a backtrace still names each file and line, with a target directory half the size and
+# a quicker build (full information again with `CARGO_PROFILE_DEV_DEBUG=true`, for a
+# debugger that shows variables).
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
@@ -166,3 +174,6 @@ trait_duplication_in_bounds = "warn"
 type_repetition_in_bounds = "warn"
 # An ignored test says why.
 ignore_without_reason = "warn"
+# A silenced lint says why, and with `#[expect]` speaks up once it is no longer needed.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

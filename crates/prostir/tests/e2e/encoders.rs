@@ -288,7 +288,6 @@ fn a_source_that_fails_once_is_tried_again() {
         ..Options::default()
     };
     let (_dir, mut pc, _keys, mut headset) = crate::session("source-fails-once", &options);
-    let before = pc.count_log("encoding with fake hardware");
     // The monitor added next.
     pc.desktop("fail-source Fake-3 1");
     pc.wait_log(SOON, "the next 1 source starts of Fake-3 fail");
@@ -313,12 +312,21 @@ fn a_source_that_fails_once_is_tried_again() {
         "{:?}",
         asked.elapsed()
     );
+    // It may show before these lines are read.
+    pc.wait_log(SOON, "its stream is gone (fail-source)");
+    pc.wait_log(SOON, "trying it once more");
     assert_eq!(pc.count_log("its stream is gone (fail-source)"), 1);
     assert_eq!(pc.count_log("trying it once more"), 1);
     assert_eq!(pc.count_log(" did not start: "), 0);
     assert_eq!(pc.count_log(" did not open: "), 0);
-    assert_eq!(pc.count_log("encoding with fake hardware"), before + 1);
-    assert_eq!(pc.count_log("Prostir-3: encoding with fake hardware"), 1);
+    // A monitor may show before its encoder's line is logged: each waited for, then
+    // counted (started once, the others not again).
+    for name in ["Prostir-1", "Prostir-2", "Prostir-3"] {
+        let line = format!("{name}: encoding with fake hardware");
+        pc.wait_log(SOON, &line);
+        assert_eq!(pc.count_log(&line), 1, "{name}");
+    }
+    assert_eq!(pc.count_log("encoding with fake hardware"), 3);
     assert!(!headset.view().closed);
 }
 
@@ -385,7 +393,11 @@ fn one_monitor_whose_encoder_breaks_starts_again_alone() {
         ..Options::default()
     };
     let (_dir, mut pc, mut keys, mut headset) = crate::session("encoder-breaks", &options);
+    // The monitors may show before their sources' starts are read.
+    pc.wait_log(SOON, "fake screen Fake-1: started");
     let first = pc.source_starts()["Fake-1"];
+    // Its monitor may show before its encoder's line is logged.
+    pc.wait_log(SOON, "Prostir-2: encoding with");
     let made = pc.count_log("Prostir-2: encoding with");
     pc.desktop("break-encoder Fake-2 2");
     pc.wait_log(SOON, "the next 2 fake hardware encoders of Fake-2 break");
@@ -452,6 +464,8 @@ fn a_monitor_the_desktop_closed_is_made_again_alone() {
         ..Options::default()
     };
     let (_dir, mut pc, _keys, mut headset) = crate::session("output-closed", &options);
+    // The monitors may show before their sources' starts are read.
+    pc.wait_log(SOON, "fake screen Fake-1: started");
     let first = pc.source_starts()["Fake-1"];
     pc.desktop("close Fake-2");
     pc.wait_log(SOON, "fake desktop: closed Fake-2");

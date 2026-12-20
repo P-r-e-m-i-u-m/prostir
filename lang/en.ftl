@@ -9,7 +9,10 @@
 # another way.
 #
 # A new language: copy this file as <code>.ftl (for example de.ftl), translate the text
-# after each "=", and put it in the folder of the program that should use it:
+# after each "=", delete the messages you leave in English, name yourself in a comment
+# at the top (a line of "Translators:", then the names, after the "#"), and run
+# `cargo lang <code>` to check it. TRANSLATING.md in the repository is the guide. To try a
+# file without building, put it in the folder of the program that should use it:
 #   PC app and settings window: ~/.local/share/prostir/lang/settings/
 #   headset app:                Android/data/dev.prostir.client/files/lang/
 # A file can keep only the messages of that program. A message is a whole sentence: its
@@ -160,7 +163,7 @@ pc-ctl-error-expected = Expected { $what ->
 pc-ctl-error-unexpected = Unexpected { $word }
 pc-ctl-error-no-command = No command { $word }
 pc-ctl-error-twice = { $word } is given twice
-pc-ctl-error-flags = --cpu goes with codec, --all with forget
+pc-ctl-error-flags = --cpu works only with codec, --all only with forget
 # The help of `prostir ctl`: what each command does, beside the command, which stays as it is.
 pc-ctl-help-status = what Prostir is doing
 pc-ctl-help-watch = what happens, a line each, until Ctrl+C
@@ -199,6 +202,8 @@ pc-spec-out-of-range = Monitor { $w }x{ $h }@{ $scale } is out of range
 ## src/control.rs
 
 pc-control-no-headset-is-connected = No headset is connected
+pc-control-headsets-forgotten-not-saved-title = Paired headsets not saved
+pc-control-headsets-forgotten-not-saved = The paired headsets are forgotten, but this is not saved yet: Prostir keeps trying, and until it succeeds a restart would trust them again. Check that the disk has room and the settings folder can be written
 
 ## src/main.rs
 
@@ -210,6 +215,7 @@ pc-main-port-taken = Port { $port } is taken by another program.
 # $why: what the window said
 pc-main-window-failed = The settings window stopped: { $why }
 pc-main-a-monitor-or-encoder-stopped = A virtual monitor or encoder stopped on the PC
+pc-main-headsets-not-saved-at-quit = Prostir quit before a change to the paired headsets was saved: after a restart, a forgotten headset may be trusted again, or a headset may have the mouse and keyboard again. Check them in the Prostir window, under Headsets, after the next start
 
 ## src/platform/linux/tray.rs
 
@@ -290,6 +296,21 @@ pc-autostart-for-prostir-to-wait-for-the = For Prostir to wait for the headset a
 pc-autostart-starting-with-sway = Starting with Sway
 pc-autostart-add-to-the-sway-config = For Prostir to wait for the headset after login, add this line to the Sway config: exec prostir serve
 
+## src/platform/windows/audio.rs
+
+pc-windows-no-sound-to-the-headset-yet = The PC's sound does not go to the headset on Windows yet
+pc-windows-no-microphone-yet = The headset's microphone does not reach Windows yet
+
+## src/platform/windows/system.rs
+
+pc-windows-does-not-run-yet = Prostir does not run on Windows yet
+pc-windows-no-screenshots-yet = Screenshots are not taken on Windows yet
+
+## src/platform/windows/watcher.rs
+
+pc-windows-no-system-holds-the-sockets = On Windows no system service holds Prostir's sockets
+pc-windows-the-watcher-does-not-run-yet = The sockets' watcher does not run on Windows yet
+
 ## src/platform/local_api.rs
 
 pc-local-api-prostir-is-quitting = Prostir is quitting
@@ -320,7 +341,9 @@ pc-local-this-headset-s-volume-is-not = This headset's volume is not changed fro
 # $which: the key or name that was asked for
 pc-local-no-paired-headset = No paired headset: { $which }
 pc-local-several-headsets-have-this-name-give = Several headsets have this name: give its key
-pc-local-access-line-mistyped = This headset's access line in settings.txt has a mistake: correct it first
+pc-local-access-line-mistyped = This headset's access line in headsets.txt has a mistake: correct it first
+pc-local-forgetting-not-saved = The headset is forgotten, but this is not saved yet: Prostir keeps trying, and until it succeeds a restart would trust the headset again. Check that the disk has room and the settings folder can be written
+pc-local-input-off-not-saved = The mouse and keyboard are off for this headset, but this is not saved yet: Prostir keeps trying, and until it succeeds a restart would allow them again. Check that the disk has room and the settings folder can be written
 pc-local-the-headset-s-system-does-not = The headset's system does not let it record its microphone
 # $pid (Number): the program's process number
 pc-local-prostir-is-already-running-pid = Prostir is already running (process { $pid }), but not on this session bus: its window opens from the session it was started in
@@ -343,6 +366,7 @@ pc-pairing-someone-typed-wrong-codes-several = Someone typed wrong codes several
 # $n (Number): minutes
 pc-pairing-too-many-wrong-codes-try-again = Too many wrong codes. Try again in { $n } min.
 pc-pairing-another-headset-is-pairing-with-this = Another headset is pairing with this PC right now. Try again in a minute.
+pc-pairing-pairing-is-not-open-on = Pairing is not open on this PC. On the PC, open the Prostir menu and choose "Pair a new headset", then try again.
 pc-pairing-no-code-was-typed-on-the = No code was typed on the PC
 pc-pairing-the-pc-has-no-dialog-for = The PC has no dialog for the code. Choose "The other way: code on the PC, type it here".
 pc-pairing-headset = Headset
@@ -375,6 +399,7 @@ pc-session-the-headset-takes-no-commands = The headset takes no commands
 pc-session-the-headset-does-not-answer = The headset does not answer
 pc-session-the-headset-disconnected = The headset disconnected
 pc-session-the-desktop-does-not-respond = The desktop does not respond
+pc-deskside-the-desktop-worker-stopped = Prostir's work with the desktop stopped on the PC: the monitors are gone until Prostir starts again
 
 ## src/input/mod.rs
 
@@ -572,7 +597,7 @@ window-ov-counting-desc = Once a day one request that says only that Prostir was
 ## The question about counting, until it is answered
 
 window-count-ask-title = Count this PC among Prostir's users?
-window-count-ask-body = Prostir is free and has no ads. The number of PCs it runs on is the only way to know whether it is worth developing further. Only the date is sent, once a day (and once, that Prostir was installed), with nothing about you.
+window-count-ask-body = Prostir is free and has no ads. The number of PCs it runs on is the only way to know whether it is worth developing further. Once a day it sends the date and nothing else; the first time, it also says that Prostir was installed. Nothing about you is sent.
 window-count-ask-later = Sent through GoatCounter. Nothing is sent unless you answer Yes. The answer can be changed at any time on the Overview page or in the tray.
 window-count-ask-yes = Yes
 window-count-ask-no = No
@@ -688,7 +713,7 @@ window-mon-pc-screen = PC screen
 window-mon-add = Add a monitor
 window-mon-add-desc = A new monitor appears next to the others.
 window-mon-placing = { $name }: being placed…
-window-mon-add-full = No more monitors fit: { $max } are in the headset already.
+window-mon-add-full = The limit is reached. Monitors in the headset: { $max }.
 window-mon-add-offline = The monitor appears in the headset when it connects.
 window-mon-failed = Not added: { $reason }
 window-mon-kept = Waiting for the headset
@@ -753,6 +778,8 @@ window-pair-code = Code from the headset
 window-pair-go = Pair
 window-pair-checking = Checking the code
 window-pair-stop = Stop pairing
+window-pair-attempt = { $name } is pairing now.
+window-pair-stop-attempt = Stop this attempt
 window-pair-wrong = The code did not match. Check the digits on the headset and type it again.
 window-pair-done = { $name } is paired. It connects by itself from now on.
 window-pair-expired = Pairing time is over. Open it again when the headset is near.
@@ -818,6 +845,8 @@ window-look-palette-graphite = Neutral
 window-look-palette-desc = Prostir has a touch of blue. Neutral is grey only, so nothing tints the monitors.
 window-look-lang = Language
 window-look-lang-more = More languages: put a .ftl file into { $dir }
+# $names (String): the people who translated the language, separated by commas
+window-look-lang-credit = Translation: { $names }
 window-look-local = Prostir is not running: the choice holds while this window is open.
 window-look-file = Theme file
 window-look-file-ok = In use. Changes to the file show at once, no restart needed.
@@ -872,8 +901,6 @@ window-notice-close = Close the message
 
 headset-off = Off
 headset-on = On
-headset-no = Off
-headset-yes = On
 headset-show = Show
 headset-hide = Hide
 headset-cancel = Cancel
@@ -883,7 +910,7 @@ headset-focus = Focus
 headset-cinema = Cinema
 headset-line-up = Line up
 # $value (Number): a percentage, 40 to 100
-headset-percent = { $value } %
+headset-percent = { $value }%
 
 ## The header and the tabs
 
@@ -904,9 +931,9 @@ headset-wrist-in-front = In front
 headset-wrist-mouse = Mouse?
 headset-wrist-screenshot = Screenshot
 # $percent (Number): the headset's battery, 0 to 100
-headset-battery-level = { $percent } %
+headset-battery-level = { $percent }%
 # $percent (Number): the headset's battery, 0 to 100
-headset-battery-charging = { $percent } % · charging
+headset-battery-charging = { $percent }% · charging
 
 ## Before a PC: the welcome and the PCs found
 
@@ -917,8 +944,8 @@ headset-welcome-install = Install Prostir on the PC
 headset-welcome-start = Start it
 headset-welcome-start-note = The Prostir icon appears in the tray.
 headset-welcome-finds = The headset finds the PC
-headset-welcome-finds-wifi = On the same Wi‑Fi network.
-headset-welcome-finds-wifi-usb = On the same Wi‑Fi network, or over a USB cable.
+headset-welcome-finds-wifi = On the same Wi-Fi network.
+headset-welcome-finds-wifi-usb = On the same Wi-Fi network, or over a USB cable.
 headset-connect-searching = Looking for PCs on the network…
 headset-connect-found = Found
 headset-found-cable = cable
@@ -941,6 +968,7 @@ headset-key-done = Done
 # $pc (String): the PC's name
 headset-pairing-with = Pairing with { $pc }
 headset-pairing-failed = The code did not match. Try again
+headset-pairing-busy = Another headset is pairing with this PC. Trying again in a moment.
 headset-pairing-type-on-pc = Type this code into the Prostir window on the PC:
 headset-pairing-once = This is needed only once per PC.
 headset-pairing-other-way-type-here = The other way: code on the PC, type it here
@@ -979,6 +1007,8 @@ headset-intro-menu = Menu
 headset-intro-menu-text = The round button under the main monitor, or the menu or X button on the left controller.
 headset-intro-move = Move a monitor
 headset-intro-move-text = Hold grip and point. With hands: pinch and hold for half a second.
+headset-intro-mouse = Mouse by hand
+headset-intro-mouse-text = Palm edge-on, as if holding a mug: the hand controls the mouse. Palm down: the hand rests, no ray appears.
 headset-intro-line-up = Line up
 headset-intro-line-up-text = The A button closes the seams between monitors. One let go next to another sticks to it.
 headset-intro-finger = With a finger
@@ -1056,6 +1086,7 @@ headset-curve = Curve
 headset-curve-flat = Flat
 headset-curve-gentle = Gentle
 headset-curve-strong = Strong
+headset-curve-custom = Custom
 headset-follow-head = Follow my head
 headset-magnet = Stick together
 headset-drag = Drag
@@ -1127,6 +1158,10 @@ headset-hands-use = Show and use
 headset-gaze-mouse = Mouse follows the gaze
 headset-gaze-mouse-note = Look at another monitor and the mouse moves there.
 headset-gaze-mouse-unavailable = This PC does not let the mouse be moved.
+headset-mouse-hand = Mouse hand
+headset-mouse-hand-left = Left
+headset-mouse-hand-right = Right
+headset-mouse-hand-both = Both
 headset-menu-size = Menu size
 headset-menu-size-normal = Normal
 headset-menu-size-large = Large
@@ -1209,6 +1244,8 @@ headset-hint-rest = Palm down: the hand rests and does not point. Palm sideways:
 headset-hint-controller = Controller: trigger presses, grip moves
 headset-hint-stick = Stick while holding: distance and size. A: line up
 headset-help-show-tips = Show the tips again
+# $names (String): the people who translated the language, separated by commas
+headset-help-translators = Translation: { $names }
 
 ## Around the monitors
 
@@ -1259,7 +1296,7 @@ headset-video-not-shown = Not shown: { $reason }
 # $name (String): the monitor, as the menu names it ("Monitor 2"); $reason (String): why, one of the lines above
 headset-video-failed = { $name } is not shown: { $reason }
 # $typed (String): what was typed
-headset-error-not-ip = «{ $typed }»: is not an IP address
+headset-error-not-ip = «{ $typed }» is not an IP address
 # $error (String): what went wrong, as the system says it
 headset-error-save-settings = Could not save the settings: { $error }
 # $error (String): what went wrong, as the system says it

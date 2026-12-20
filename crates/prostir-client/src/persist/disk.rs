@@ -100,7 +100,7 @@ fn wait_for_left(dir: &Path, within: Duration) {
 /// Writes `text` as `file` in `dir` now, whole or not at all: for what the app's files
 /// are to hold before it starts (the selftest's settings).
 pub fn write_now(dir: &Path, file: File, text: &str) -> io::Result<()> {
-    prostir_proto::secure::write_atomic(&dir.join(file.name()), text.as_bytes())
+    prostir_files::write_atomic(&dir.join(file.name()), text.as_bytes())
 }
 
 /// What the files held at the start.
@@ -372,7 +372,7 @@ impl Saver {
         let (to_app, events) = mpsc::channel();
         let thread = {
             let writer = Writer {
-                shared: shared.clone(),
+                shared: Arc::clone(&shared),
                 dir: dir.to_owned(),
                 start,
                 paths: paths.clone(),
@@ -476,7 +476,7 @@ impl Saver {
             );
             locked(&LEFT).push(Left {
                 dir: self.dir.clone(),
-                shared: self.shared.clone(),
+                shared: Arc::clone(&self.shared),
                 thread,
             });
         } else if thread.join().is_err() {
@@ -583,7 +583,7 @@ fn write_file(
         warn!("{} is written by a newer start: not saved", path.display());
         return;
     }
-    let written = prostir_proto::secure::write_atomic(path, text.as_bytes());
+    let written = prostir_files::write_atomic(path, text.as_bytes());
     drop(writers);
     if let Err(e) = written {
         warn!("cannot save {}: {e}", path.display());
@@ -762,7 +762,7 @@ mod tests {
     fn a_thread_that_ended_leaves_saving_in_place() {
         let dir = folder("ended");
         let mut saver = saver(&dir);
-        let shared = saver.shared.clone();
+        let shared = Arc::clone(&saver.shared);
         let panicked = std::thread::spawn(move || {
             let _ends = Ends(&shared);
             panic!("the thread's end, as a panic leaves it");
@@ -785,7 +785,7 @@ mod tests {
         let mut old = saver(&dir);
         old.hold(true);
         old.save(File::Settings, |out| out.push_str("mic off\n"));
-        let old_shared = old.shared.clone();
+        let old_shared = Arc::clone(&old.shared);
         let started = Instant::now();
         old.stop(Duration::from_millis(30));
         assert!(started.elapsed() < Duration::from_secs(5));
@@ -814,11 +814,11 @@ mod tests {
         let mut old = saver(&dir);
         old.hold(true);
         old.save(File::Settings, |out| out.push_str("mic off\n"));
-        let old_shared = old.shared.clone();
+        let old_shared = Arc::clone(&old.shared);
         old.stop(Duration::from_millis(30));
         drop(old);
         let letting_go = {
-            let shared = old_shared.clone();
+            let shared = Arc::clone(&old_shared);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(50));
                 release(&shared);
@@ -860,6 +860,7 @@ mod tests {
             places: Vec::new(),
             frame: None,
             rows: Vec::new(),
+            bends: Vec::new(),
             extra: Vec::new(),
             tails: std::collections::BTreeMap::new(),
         });
@@ -874,8 +875,9 @@ mod tests {
         let three = DisplayKey::new(PcId([3; 8]), DisplayId(3));
         desk.keep(
             [(three, place)],
-            &std::collections::HashMap::new(),
+            &std::collections::BTreeMap::new(),
             ((glam::Vec3::ZERO, 0.0), layout::RADIUS, 0.0),
+            &std::collections::BTreeMap::new(),
             false,
         );
         saver.save(File::Desk, |out| desk.write_text(out));
@@ -1089,11 +1091,11 @@ mod tests {
         let three = "0123456789abcdef:3 -0.6 1.6 -1.2 0 0 0 1 0.77 2560x1440\n";
         // In the middle of the files, and at the end.
         let desk = format!(
-            "format 2\ncenter 0 1.6 0 0.25\nbend 0123456789abcdef:3 1.2\nradius 1.3\n{three}curve 2\n"
+            "format 2\ncenter 0 1.6 0 0.25\nroll 0123456789abcdef:3 1.2\nradius 1.3\n{three}curve 2\n"
         );
         let keyboard = "format 2\nhand 1\nkeyboard 0 0.8 -0.4 -0.6 0 0 0.8 0.42\ndock 2\n";
         let profiles = "format 2\n\n[0]\nname A\nlens 2\nmonitors *2560x1440\n\
-                        \n[1]\nmonitors *1920x1080\nbend 7\nbend 8\n";
+                        \n[1]\nmonitors *1920x1080\nroll 7\nroll 8\n";
         let settings = "mic off\nlens 2\ncinema-screen 3\ntab 2\nfuture-key a b c\n";
         std::fs::write(dir.join(File::Desk.name()), &desk).unwrap();
         std::fs::write(dir.join(File::Keyboard.name()), keyboard).unwrap();
@@ -1101,7 +1103,7 @@ mod tests {
         std::fs::write(dir.join(File::Settings.name()), settings).unwrap();
         let (loaded, mut saver) = start_after(&dir, Duration::ZERO);
         assert_eq!(loaded.profiles[0].extra, ["lens 2"]);
-        assert_eq!(loaded.profiles[1].extra, ["bend 7", "bend 8"]);
+        assert_eq!(loaded.profiles[1].extra, ["roll 7", "roll 8"]);
         assert!(!loaded.settings.mic && loaded.settings.last_tab == 2);
         // The app writes what it has, twice (the kept lines are not added up).
         for _ in 0..2 {
@@ -1120,7 +1122,7 @@ mod tests {
             read(&dir, File::Desk),
             format!(
                 "format 2\ncenter 0 1.6 0 0.25\nradius 1.3\ntilt 0\n{three}\
-                 bend 0123456789abcdef:3 1.2\ncurve 2\n"
+                 roll 0123456789abcdef:3 1.2\ncurve 2\n"
             )
         );
         assert_eq!(
@@ -1130,7 +1132,7 @@ mod tests {
         assert_eq!(
             read(&dir, File::Profiles),
             "format 2\n\n[0]\nname A\nmonitors *2560x1440\nlens 2\n\
-             \n[1]\nmonitors *1920x1080\nbend 7\nbend 8\n"
+             \n[1]\nmonitors *1920x1080\nroll 7\nroll 8\n"
         );
         let settings = read(&dir, File::Settings);
         assert!(
@@ -1173,6 +1175,7 @@ mod tests {
                     places: Vec::new(),
                     frame: None,
                     rows: Vec::new(),
+                    bends: Vec::new(),
                     extra: if i % 7 == 6 {
                         vec![format!("lens {i}")]
                     } else {
@@ -1243,12 +1246,16 @@ mod tests {
             loaded.desk.arrangement().placements[&three],
             loaded.keyboard.unwrap(),
         );
-        let sizes = std::collections::HashMap::from([(three, (2560, 1440))]);
+        let sizes = std::collections::BTreeMap::from([(three, (2560, 1440))]);
         let around = loaded.desk.arrangement().center.unwrap();
         let mut save_all = |loaded: &mut Loaded, place: Placement, keyboard_at: &Placement| {
-            loaded
-                .desk
-                .keep([(three, place)], &sizes, (around, 1.3, 0.0), false);
+            loaded.desk.keep(
+                [(three, place)],
+                &sizes,
+                (around, 1.3, 0.0),
+                &std::collections::BTreeMap::new(),
+                false,
+            );
             saver.save(File::Desk, |out| loaded.desk.write_text(out));
             saver.save(File::Keyboard, |out| {
                 layout::write_keyboard(out, keyboard_at);
@@ -1347,7 +1354,7 @@ mod tests {
         let dir = folder("sections");
         let text = "format 2\nfirst 1\n\n[0]\nmonitors *2560x1440\n\
                     \n[x]\nlens 3\n\n[1]\nmonitors *1x1\nmonitors *2x2\n\
-                    \n[2]\nmonitors *1920x1080\nbend 4\n";
+                    \n[2]\nmonitors *1920x1080\nroll 4\n";
         std::fs::write(dir.join(File::Profiles.name()), text).unwrap();
         let (mut loaded, mut saver) = start_after(&dir, Duration::ZERO);
         assert_eq!(loaded.profiles.len(), 2);
@@ -1360,7 +1367,7 @@ mod tests {
         assert_eq!(
             first,
             format!(
-                "format 2\nfirst 1\n\n[0]\nmonitors *2560x1440\n\n[1]\nmonitors *1920x1080\nbend 4\n{whole}"
+                "format 2\nfirst 1\n\n[0]\nmonitors *2560x1440\n\n[1]\nmonitors *1920x1080\nroll 4\n{whole}"
             )
         );
         // The first profile deleted: the other is `[0]` now, the rest as it was.
@@ -1371,7 +1378,7 @@ mod tests {
         assert!(saver.flush(Duration::from_secs(10)));
         assert_eq!(
             read(&dir, File::Profiles),
-            format!("format 2\nfirst 1\n\n[0]\nmonitors *1920x1080\nbend 4\n{whole}")
+            format!("format 2\nfirst 1\n\n[0]\nmonitors *1920x1080\nroll 4\n{whole}")
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

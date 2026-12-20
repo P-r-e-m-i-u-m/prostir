@@ -40,7 +40,7 @@ fn says_something(stream: &TcpStream) -> bool {
 
 /// The light phase under systemd: answers what is waiting on `sockets`, and says
 /// whether the full program is to start (and why). `None`: nothing came for it within
-/// [`SORT_LINGER`] of the last thing, the program leaves.
+/// [`SORT_LINGER`](crate::wake::SORT_LINGER) of the last thing, the program leaves.
 pub fn sort(sockets: &Sockets) -> Result<Option<Sorted>> {
     let mut sorter = Sorter::new(sockets.port())?;
     let tcp = sockets.tcp.as_raw_fd();
@@ -115,7 +115,7 @@ fn ended(status: libc::c_int) -> Option<i32> {
 /// The sockets' watcher: holds `sockets` and starts the full program with `start`
 /// when a headset comes, until asked to quit. `window`: start it at once for the
 /// settings window (`prostir` when nothing ran). Its exit code.
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "the watcher owns the sockets and how to start until it returns"
 )]

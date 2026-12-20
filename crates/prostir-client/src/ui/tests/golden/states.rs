@@ -9,7 +9,6 @@ type Variety = (&'static str, Tab, fn(&mut UiState));
 /// The pages of a `sample_state` with one thing changed on each: the choices of the
 /// pages, what they offer where the headset or the PC cannot, the other kinds of
 /// a monitor's picture and place, a long list. (The page, what to change.)
-#[allow(clippy::too_many_lines)]
 fn variety() -> Vec<Variety> {
     let (look, controls, sound) = (
         Tab::Settings(Section::Look),
@@ -75,6 +74,16 @@ fn variety() -> Vec<Variety> {
             s.settings.curve = Curve::Strong;
         }),
         ("no-curve", monitors, |s| s.curve_available = false),
+        ("curve-custom", monitors, |s| s.curve_own = true),
+        ("curve-custom-gentle", monitors, |s| {
+            s.settings.curve = Curve::Gentle;
+            s.curve_own = true;
+        }),
+        // Bends kept where the runtime cannot show them: the choice stands.
+        ("curve-custom-no-curve", monitors, |s| {
+            s.curve_own = true;
+            s.curve_available = false;
+        }),
         ("hands-hidden", controls, |s| {
             s.settings.hands = HandMode::Hidden;
         }),
@@ -94,6 +103,12 @@ fn variety() -> Vec<Variety> {
         ("mouse-can-move", controls, |s| s.can_move_mouse = true),
         ("large-menu", controls, |s| s.settings.large_menu = true),
         ("left-handed", controls, |s| s.settings.left_handed = true),
+        ("mouse-hand-left", controls, |s| {
+            s.settings.mouse_hand = MouseHand::Left;
+        }),
+        ("mouse-hand-right", controls, |s| {
+            s.settings.mouse_hand = MouseHand::Right;
+        }),
         ("no-menu-button", controls, |s| {
             s.settings.menu_button = false;
         }),
@@ -365,7 +380,13 @@ fn preview_variety() -> Vec<Variety> {
 /// of [`variety`] in both languages.
 pub(super) fn golden_states() -> Vec<(String, UiState)> {
     let mut states = overflow_states();
-    #[allow(unused_mut)]
+    #[cfg_attr(
+        not(feature = "preview"),
+        expect(
+            unused_mut,
+            reason = "only the preview build adds its pages to the table"
+        )
+    )]
     let mut table = variety();
     #[cfg(feature = "preview")]
     table.extend(preview_variety());

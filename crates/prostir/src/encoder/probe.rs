@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -758,6 +758,11 @@ fn run_probe(backend: Backend, codec: Codec) -> Result<()> {
 /// Probes `asked` side by side, each on a thread of its own and held to
 /// [`probe_timeout`] from when it started.
 fn probe(asked: &[Asked]) -> Vec<(Asked, Probed)> {
+    probe_with(asked, probe_one)
+}
+
+/// [`probe`], each probe being `run`.
+fn probe_with(asked: &[Asked], run: fn(Backend, Codec) -> Probed) -> Vec<(Asked, Probed)> {
     let limit = probe_timeout();
     let (tx, rx) = mpsc::channel();
     let mut deadlines = Vec::new();
@@ -769,7 +774,12 @@ fn probe(asked: &[Asked]) -> Vec<(Asked, Probed)> {
             .name(format!("probe-{}", backend.name()))
             .spawn(move || {
                 let _alive = alive;
-                let _ = sender.send((index, probe_one(backend, codec)));
+                let mut end = ProbeEnd {
+                    sender,
+                    index,
+                    answered: false,
+                };
+                end.answer(run(backend, codec));
             });
         if let Err(e) = spawned {
             let _ = tx.send((index, Probed::Failed(e.to_string())));
@@ -809,6 +819,32 @@ fn probe(asked: &[Asked]) -> Vec<(Asked, Probed)> {
         .zip(results)
         .map(|(a, r)| (a, r.unwrap_or_else(|| Probed::Failed("no answer".into()))))
         .collect()
+}
+
+/// Answers for the thread of probe `index` however it ends: with what the probe found,
+/// or, when the thread unwinds before that, that it failed, so [`probe`] goes on at once
+/// instead of waiting out [`probe_timeout`] for an answer that cannot come. It writes
+/// nothing to the log: the panic is there already (the panic hook).
+struct ProbeEnd {
+    sender: mpsc::Sender<(usize, Probed)>,
+    index: usize,
+    answered: bool,
+}
+
+impl ProbeEnd {
+    fn answer(&mut self, probed: Probed) {
+        self.answered = true;
+        // Gone once `probe` stopped waiting for it (it ran out of time).
+        let _ = self.sender.send((self.index, probed));
+    }
+}
+
+impl Drop for ProbeEnd {
+    fn drop(&mut self) {
+        if !self.answered {
+            self.answer(Probed::Failed("the probe stopped abnormally".to_owned()));
+        }
+    }
 }
 
 /// The threads of the probes, and the one finding what the encoders can do, that did
@@ -898,23 +934,7 @@ pub fn start_probing() {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
-    let alive = Alive::new();
-    let spawned = if injected_spawn_failure() {
-        Err(std::io::Error::other("injected spawn failure"))
-    } else {
-        std::thread::Builder::new()
-            .name("encoders".into())
-            .spawn(move || {
-                let _alive = alive;
-                find();
-            })
-    };
-    // The fallback must not sit inside a one-time closure: `find` can re-enter
-    // `catalog` when it probes a retry, which calls `start_probing` again.
-    if let Err(e) = spawned {
-        warn!("no thread to probe the encoders on: {e}; probing here");
-        find();
-    }
+    finding(shared(), find);
 }
 
 fn injected_spawn_failure() -> bool {
@@ -933,8 +953,54 @@ fn reset_probing_for_tests() {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
+/// Runs `find` on a thread of its own, which publishes the catalog to `shared`.
+fn finding(shared: &'static Shared, find: fn(&'static Shared)) {
+    let alive = Alive::new();
+    let spawned = if injected_spawn_failure() {
+        Err(std::io::Error::other("injected spawn failure"))
+    } else {
+        std::thread::Builder::new()
+            .name("encoders".into())
+            .spawn(move || {
+                let _alive = alive;
+                let _end = FindEnd(shared);
+                find(shared);
+            })
+    };
+    if let Err(e) = spawned {
+        warn!("no thread to probe the encoders on: {e}; probing here");
+        let _end = FindEnd(shared);
+        find(shared);
+    }
+}
+
+/// Makes sure a catalog is published when the thread finding it ends: one that unwinds
+/// before it published one leaves an empty catalog (no encoder, so a session says it
+/// has none), so whoever waits in [`catalog`] goes on instead of waiting forever. After
+/// a normal end the catalog is there already and stays as it is. A panic is in the log
+/// already (the panic hook); what it means for the encoders is said here once.
+struct FindEnd(&'static Shared);
+
+impl Drop for FindEnd {
+    fn drop(&mut self) {
+        let mut catalog = self
+            .0
+            .catalog
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if catalog.is_none() {
+            warn!("finding the video encoders stopped abnormally: none is used this run");
+            *catalog = Some(Catalog::default());
+            self.0.found.notify_all();
+        }
+    }
+}
+
 fn publish(catalog: Catalog) {
-    let shared = shared();
+    publish_to(shared(), catalog);
+}
+
+fn publish_to(shared: &Shared, catalog: Catalog) {
     *shared
         .catalog
         .lock()
@@ -942,7 +1008,7 @@ fn publish(catalog: Catalog) {
     shared.found.notify_all();
 }
 
-fn find() {
+fn find(shared: &'static Shared) {
     let key = fingerprint();
     let path = crate::platform::cache_home().map(|d| d.join("prostir").join("encoders.txt"));
     let cached = path
@@ -966,13 +1032,13 @@ fn find() {
         );
         catalog.log_missing();
         catalog.save();
-        publish(catalog);
+        publish_to(shared, catalog);
         return;
     };
     catalog.path = path;
     info!("video encoders as found before: {}", catalog.summary());
     let again = catalog.to_probe();
-    publish(catalog);
+    publish_to(shared, catalog);
     if again.is_empty() {
         return;
     }
@@ -1015,7 +1081,11 @@ impl std::ops::DerefMut for CatalogGuard {
 /// started with the program; this starts it where it was not).
 pub fn catalog() -> CatalogGuard {
     start_probing();
-    let shared = shared();
+    found(shared())
+}
+
+/// The catalog of `shared`, waiting for it to be published.
+fn found(shared: &'static Shared) -> CatalogGuard {
     let mut guard = shared
         .catalog
         .lock()

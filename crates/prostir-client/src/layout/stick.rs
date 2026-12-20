@@ -1,15 +1,17 @@
 //! The magnet: where a monitor let go almost against another sticks to it, edge to
 //! edge, as seen from the eye (on a wall, in the wall's plane).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use glam::{Quat, Vec2, Vec3};
 
 use prostir_layout::m;
-use prostir_layout::space::{Face, Frame, Monitor, PixelSize, Side, cut, hidden_by, seen_over};
+use prostir_layout::space::{
+    Bend, Face, Frame, Monitor, PixelSize, Side, cut, hidden_by, seen_over,
+};
 use prostir_layout::view::relate_pair;
 
-use super::{Key, Placement};
+use super::{BendOf, Key, Placement};
 
 /// A share of a monitor's face another may be seen over or behind that is only an edge
 /// they share and the last bits of a float.
@@ -189,7 +191,8 @@ fn hinge(n: &Placement, nh: f32, mw: f32, mh: f32, b: &Beside, eye: Vec3) -> Pla
     }
 }
 
-/// A monitor of the arrangement: placement, height, width in pixels.
+/// A monitor as the magnet sees it: key, its chord (see [`parts`]), height, pixels
+/// across.
 type Part<K> = (K, Placement, f32, f32);
 
 /// The memory the magnet works in, kept from one call to the next: it is asked every
@@ -232,15 +235,15 @@ type OnWall<K> = (K, Vec3, f32, f32);
 /// `eye`: `id` first, into `out`. Worked out in `scratch`; allocates nothing once it is
 /// large enough.
 pub fn glued_group<K: Key>(
-    placements: &HashMap<K, Placement>,
-    monitors: &[(K, u32, u32)],
+    placements: &BTreeMap<K, Placement>,
+    (monitors, bend_of): (&[(K, u32, u32)], BendOf<'_, K>),
     eye: Vec3,
     id: K,
     scratch: &mut StickScratch<K>,
     out: &mut Vec<K>,
 ) {
     out.clear();
-    parts(placements, monitors, &mut scratch.parts);
+    parts(placements, (monitors, bend_of), &mut scratch.parts);
     let all = &scratch.parts;
     if !all.iter().any(|p| p.0 == id) {
         return;
@@ -316,17 +319,36 @@ fn matched<K>(m: &Part<K>, n: &Part<K>, across: bool) -> Option<(f32, f32)> {
 /// still take its size (15 %): side by side its height, over or under its width.
 pub const MATCH_SIZE: f32 = 0.15;
 
-/// The placed ones of `monitors`, into `out`.
+/// The placed ones of `monitors`, into `out`: each by its chord as drawn, curved as
+/// `bend_of` says (see `Face::shown`), the edges the eye sees, and its height.
 fn parts<K: Key>(
-    placements: &HashMap<K, Placement>,
-    monitors: &[(K, u32, u32)],
+    placements: &BTreeMap<K, Placement>,
+    (monitors, bend_of): (&[(K, u32, u32)], BendOf<'_, K>),
     out: &mut Vec<Part<K>>,
 ) {
     out.clear();
     out.extend(monitors.iter().filter_map(|&(id, w, h)| {
         let p = *placements.get(&id)?;
-        Some((id, p, p.width * h as f32 / w.max(1) as f32, w.max(1) as f32))
+        let height = p.width * h as f32 / w.max(1) as f32;
+        let chord = Face::shown(p, height, bend_of(id)).at;
+        Some((id, chord, height, w.max(1) as f32))
     }));
+}
+
+/// The face of a monitor whose chord, drawn curved as `bend` says, is `chord`.
+fn drawn(chord: &Placement, height: f32, bend: Option<Bend>) -> Face {
+    Face::drawn(*chord, height, bend)
+}
+
+/// Where the picture of `id` stands whose chord the magnet put at `s`: as wide as
+/// `was` (its picture before), to the bit, where its chord kept its width (`chord`).
+fn picture<K: Key>(mut s: Stick<K>, id: K, bend_of: BendOf<'_, K>, was: (f32, f32)) -> Stick<K> {
+    let kept = s.placement.width == was.1;
+    s.placement = Face::picture_of(s.placement, bend_of(id));
+    if kept {
+        s.placement.width = was.0;
+    }
+    s
 }
 
 /// The neighbours `m` could join among `others`, into `out`, nearest first as seen from
@@ -474,21 +496,21 @@ fn seen_apart(a: (&Placement, f32), b: (&Placement, f32), eye: Vec3) -> bool {
 }
 
 /// Whether `m` at `p` stands clear of every other of `all`: facing the eye, through
-/// none (as drawn, curved on the cylinder of `curve`), and seen over or behind none,
+/// none (as drawn, each curved as `bend_of` says), and seen over or behind none,
 /// but for `n` and what it reaches over beside it (`under`), which may hide `cap` of it
 /// (never it any of them).
 fn fits<K: Key>(
     p: &Placement,
     m: &Part<K>,
     under: &dyn Fn(&Part<K>) -> bool,
-    (all, curve): (&[Part<K>], Option<f32>),
+    (all, bend_of): (&[Part<K>], BendOf<'_, K>),
     eye: Vec3,
     cap: f64,
 ) -> bool {
-    let face = |p: &Placement, h: f32| Face::shown(*p, h, curve);
+    let face = |k: K, p: &Placement, h: f32| drawn(p, h, bend_of(k));
     p.normal().dot(eye - p.position) > 0.0
         && all.iter().filter(|o| o.0 != m.0).all(|o| {
-            !cut(&face(p, m.2), &face(&o.1, o.2))
+            !cut(&face(m.0, p, m.2), &face(o.0, &o.1, o.2))
                 && if under(o) {
                     hidden_by(&o.1, o.2, p, m.2, eye) <= SEEN_SLACK
                         && hidden_by(p, m.2, &o.1, o.2, eye) <= cap
@@ -507,23 +529,23 @@ fn settle<K: Key>(
     at: Placement,
     (m, n): (&Part<K>, &Part<K>),
     b: &Beside,
-    (all, curve): (&[Part<K>], Option<f32>),
+    (all, bend_of): (&[Part<K>], BendOf<'_, K>),
     frame: &Frame,
     monitors: &[(K, u32, u32)],
 ) -> Option<Placement> {
     let eye = frame.eye;
     let over = |o: &Part<K>| over_the_seam(m, n, b, o, eye);
     if !all.iter().any(over) {
-        return fits(&at, m, &|o| o.0 == n.0, (all, curve), eye, SEEN_SLACK).then_some(at);
+        return fits(&at, m, &|o| o.0 == n.0, (all, bend_of), eye, SEEN_SLACK).then_some(at);
     }
     let under = |o: &Part<K>| o.0 == n.0 || over(o);
     if !b.across
         && let Some(turned) = seam_turn(&at, (m, n), b, &over, all, frame, monitors)
-        && fits(&turned, m, &under, (all, curve), eye, SEAM_TURNED)
+        && fits(&turned, m, &under, (all, bend_of), eye, SEAM_TURNED)
     {
         return Some(turned);
     }
-    fits(&at, m, &under, (all, curve), eye, SEAM_HUNG).then_some(at)
+    fits(&at, m, &under, (all, bend_of), eye, SEAM_HUNG).then_some(at)
 }
 
 /// Where a monitor being let go of would stick: the monitor it joins and the edge.
@@ -547,18 +569,18 @@ pub struct Stick<K> {
 /// or behind one as seen, or turn its back to the eye is joined to the next nearest
 /// instead, and with none it stays where it was let go (see [`settle`]). `center`: the
 /// eye and the way the arrangement faces (the headset's `center`; the magnet works
-/// only upright). `curve`: the radius of the cylinder the monitors are drawn on (none
-/// flat), for what goes through what in the room. Worked out in `scratch`.
+/// only upright). `bend_of`: how each monitor is curved, for what goes through what in
+/// the room. Worked out in `scratch`.
 pub fn stick<K: Key>(
-    placements: &HashMap<K, Placement>,
-    (monitors, curve): (&[(K, u32, u32)], Option<f32>),
+    placements: &BTreeMap<K, Placement>,
+    (monitors, bend_of): (&[(K, u32, u32)], BendOf<'_, K>),
     center: (Vec3, f32),
     id: K,
     scratch: &mut StickScratch<K>,
 ) -> Option<Stick<K>> {
     stick_group(
         placements,
-        (monitors, curve),
+        (monitors, bend_of),
         center,
         id,
         &[],
@@ -576,10 +598,9 @@ pub fn stick<K: Key>(
 /// size only where `size_from` says so: `Some(except)`, from a neighbour not among
 /// `except`; `None`, never (a monitor resized or not moved by the hand keeps its size).
 /// Worked out in `scratch`; allocates nothing once it is large enough.
-#[allow(clippy::too_many_arguments)]
 pub fn stick_group<K: Key>(
-    placements: &HashMap<K, Placement>,
-    (monitors, curve): (&[(K, u32, u32)], Option<f32>),
+    placements: &BTreeMap<K, Placement>,
+    (monitors, bend_of): (&[(K, u32, u32)], BendOf<'_, K>),
     center: (Vec3, f32),
     id: K,
     followers: &[K],
@@ -596,19 +617,20 @@ pub fn stick_group<K: Key>(
         alone,
         ..
     } = scratch;
-    parts(placements, monitors, all);
+    parts(placements, (monitors, bend_of), all);
     let anchor = *all.iter().find(|m| m.0 == id)?;
+    let was = (placements.get(&id)?.width, anchor.1.width);
     if followers.is_empty() {
         return stick_one(
             anchor,
-            (all, curve),
+            (all, bend_of),
             near,
             &frame,
             monitors,
             size_from,
             &|_| true,
         )
-        .map(|s| s.0);
+        .map(|s| picture(s.0, id, bend_of, was));
     }
     rest.clear();
     moving.clear();
@@ -640,19 +662,21 @@ pub fn stick_group<K: Key>(
                     let p = carried_with(&f.1, &g.1, at);
                     p.normal().dot(eye - p.position) > 0.0
                         && rest.iter().all(|o| {
-                            !cut(&Face::shown(p, f.2, curve), &Face::shown(o.1, o.2, curve))
-                                && seen_apart((&p, f.2), (&o.1, o.2), eye)
+                            !cut(
+                                &drawn(&p, f.2, bend_of(f.0)),
+                                &drawn(&o.1, o.2, bend_of(o.0)),
+                            ) && seen_apart((&p, f.2), (&o.1, o.2), eye)
                         })
                 })
         };
-        if let Some((s, gap)) = stick_one(g, (alone, curve), near, &frame, monitors, None, &clear)
+        if let Some((s, gap)) = stick_one(g, (alone, bend_of), near, &frame, monitors, None, &clear)
             && best.as_ref().is_none_or(|b| gap < b.1)
         {
             let placement = carried_with(&anchor.1, &g.1, &s.placement);
             best = Some((Stick { placement, ..s }, gap));
         }
     }
-    best.map(|b| b.0)
+    best.map(|b| picture(b.0, id, bend_of, was))
 }
 
 /// [`stick`] for `m` among `all` (it may be among them), with its neighbour's size
@@ -660,7 +684,7 @@ pub fn stick_group<K: Key>(
 /// moves with it may go: the stick and how far apart the two were as seen.
 fn stick_one<K: Key>(
     m: Part<K>,
-    (all, curve): (&[Part<K>], Option<f32>),
+    (all, bend_of): (&[Part<K>], BendOf<'_, K>),
     near: &mut Vec<(Part<K>, Beside)>,
     frame: &Frame,
     monitors: &[(K, u32, u32)],
@@ -699,7 +723,7 @@ fn stick_one<K: Key>(
             // Turned away from the eye, through another one, or seen over or behind
             // another one (hung from an edge in front of a monitor further away, or
             // folded back behind the one it hangs from): not there.
-            let Some(placement) = settle(placement, (&ms, &n), &b, (all, curve), frame, monitors)
+            let Some(placement) = settle(placement, (&ms, &n), &b, (all, bend_of), frame, monitors)
             else {
                 continue;
             };
@@ -721,8 +745,8 @@ fn stick_one<K: Key>(
 /// The magnet on a wall: like [`stick`], but in the wall's plane (monitors there are
 /// flat in one plane, facing the same way). Worked out in `scratch`.
 pub fn stick_on_wall<K: Key>(
-    placements: &HashMap<K, Placement>,
-    monitors: &[(K, u32, u32)],
+    placements: &BTreeMap<K, Placement>,
+    monitors: (&[(K, u32, u32)], BendOf<'_, K>),
     center: (Vec3, f32),
     id: K,
     scratch: &mut StickScratch<K>,
@@ -732,10 +756,9 @@ pub fn stick_on_wall<K: Key>(
 
 /// [`stick_group`] on a wall: the group moved in the wall's plane, on top of none of
 /// the monitors that stay, `size_from` as there. Worked out in `scratch`.
-#[allow(clippy::too_many_arguments)]
 pub fn stick_group_on_wall<K: Key>(
-    placements: &HashMap<K, Placement>,
-    monitors: &[(K, u32, u32)],
+    placements: &BTreeMap<K, Placement>,
+    (monitors, bend_of): (&[(K, u32, u32)], BendOf<'_, K>),
     center: (Vec3, f32),
     id: K,
     followers: &[K],
@@ -751,13 +774,16 @@ pub fn stick_group_on_wall<K: Key>(
         ..
     } = scratch;
     wall.clear();
+    // Each by its chord as drawn, as round the eye (see [`parts`]).
     wall.extend(monitors.iter().filter_map(|&(oid, w, h)| {
         let p = placements.get(&oid)?;
+        let height = p.width * h as f32 / w.max(1) as f32;
+        let chord = Face::shown(*p, height, bend_of(oid)).at;
         Some((
             oid,
-            unturn * (p.position - center.0),
-            p.width,
-            p.width * h as f32 / w.max(1) as f32,
+            unturn * (chord.position - center.0),
+            chord.width,
+            height,
         ))
     }));
     wall_rest.clear();
@@ -770,6 +796,7 @@ pub fn stick_group_on_wall<K: Key>(
         }
     }
     let anchor = *wall_moving.iter().find(|m| m.0 == id)?;
+    let was = (placements.get(&id)?.width, anchor.2);
     let size_from = size_from.filter(|_| followers.is_empty());
     let mut best: Option<(Stick<K>, f32)> = None;
     for &g in wall_moving.iter() {
@@ -843,7 +870,7 @@ pub fn stick_group_on_wall<K: Key>(
             break;
         }
     }
-    best.map(|b| b.0)
+    best.map(|b| picture(b.0, id, bend_of, was))
 }
 
 /// How far apart two monitors on a wall are, side to side and up and down (negative:

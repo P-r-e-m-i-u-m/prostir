@@ -55,6 +55,7 @@ impl Model {
                 self.session.pairing(step, key, addr, code, &texts);
             }
             NetEvent::PairingFailed => self.session.pairing_failed(),
+            NetEvent::PairingBusy { step } => self.session.pairing_busy(step),
             NetEvent::Incompatible { pc_newer, pc_app } => {
                 warn!("the PC runs Prostir {pc_app}: versions differ");
                 self.session.incompatible(pc_newer, pc_app);
@@ -280,19 +281,16 @@ impl Model {
         self.tell(Note::done(None, &text), true, true);
     }
 
-    /// PC `pc` listed its displays anew (see `World::listed`): the displays gone end
-    /// their streams.
+    /// PC `pc` listed its displays anew (see `World::listed`). A display gone keeps
+    /// its stream until the stream's own end (`StreamEnd`) comes: lanes are not
+    /// ordered with each other, so this list may be older than a stream that started
+    /// since, which only its own end may stop.
     fn displays_changed(&mut self, pc: PcId) {
         let Some(displays) = self.session.pc(pc).and_then(|p| p.state.displays.as_ref()) else {
             return;
         };
-        let gone = self
-            .world
+        self.world
             .listed(pc, displays, &self.settings, self.head, self.now);
-        for id in gone {
-            self.videos.ended(*id);
-            self.effects.push(Effect::Video(VideoCmd::Drop(*id)));
-        }
     }
 
     /// A part of PC `pc`'s state came: kept, and what follows from it done.
@@ -313,9 +311,21 @@ impl Model {
             }
             _ => {}
         }
+        let main = |s: &Self| {
+            s.session
+                .pc(pc)
+                .and_then(|p| p.state.access)
+                .map(|a| a.is_main())
+        };
+        let was_guest = main(self) == Some(false);
         // Checked by the network thread already: a part of the PC's state.
         if let Err(e) = self.session.part(pc, part) {
             warn!("a part of the PC's state: {e}");
+        }
+        // Made the main headset (the one before it left): the desktop follows this
+        // arrangement from now on, so it is told again.
+        if was_guest && main(self) == Some(true) {
+            self.world.arrange_again(pc);
         }
         if listed {
             self.displays_changed(pc);

@@ -8,6 +8,11 @@
 //! The core (the model and its rules, what the menu shows) builds and is tested on any
 //! system; the shell (`main_loop`, `platform`, the decoders) is Android's.
 
+// No `unwrap` or `expect` outside tests (a panic is `unreachable!` or `assert!` with a
+// message, a poisoned lock is recovered by the module's `lock` helper), and a clone of
+// an `Arc` or `Rc` is written `Arc::clone(&x)`. Tests are exempt through `clippy.toml`.
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::clone_on_ref_ptr)]
+
 pub mod app;
 pub mod autoscale;
 pub mod background;
@@ -60,3 +65,5 @@ compile_error!("the preview build is never a store build: `preview` and `store` 
 mod alloc_count;
 #[cfg(target_os = "android")]
 mod main_loop;
+#[cfg(test)]
+mod test_rng;

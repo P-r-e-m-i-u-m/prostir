@@ -1,7 +1,9 @@
-//! How the screens encode: the codec for the headsets there are, displays too big for
-//! a headset, and encoders that failed or did not open.
+//! How the screens encode: the codec for the headsets there are, whether the pictures
+//! carry the mouse pointer, how many frames each stream gets, displays too big for a
+//! headset, and encoders that failed or did not open.
 
 use super::*;
+use crate::events::SessionId;
 
 /// Nothing streamed for this long (every screen failed, and none came back while
 /// each was tried again): the sessions end (see [`Displays::healthy`]). Long enough
@@ -50,7 +52,7 @@ impl Displays {
         let fit: Vec<ScreenId> = self
             .too_big
             .iter()
-            .filter(|(_, (size, _))| self.router.fits(codec, *size))
+            .filter(|(_, (size, _))| self.fits.fits(codec, *size))
             .map(|(id, _)| *id)
             .collect();
         for id in fit {
@@ -101,7 +103,9 @@ impl Displays {
                     copies: e.copies,
                     note: e.note.clone(),
                     slowed: self.router.slowed(s.id),
-                    stats: self.router.stream_stats(s.id),
+                    stats: self
+                        .reports
+                        .measured(s.id, self.router.stream_started(s.id)),
                 })
             })
             .collect()
@@ -127,44 +131,73 @@ impl Displays {
         Some(state::clip(&line, 120))
     }
 
-    /// Stops the streams larger than every headset decodes (see [`Router::attach`]):
-    /// a monitor or a display of the PC stands `Failed` with `BAD_SIZE` and why, and
-    /// is tried again with the next headset or codec; a window panel closes, its
-    /// window back where it was, and the headsets hear why. One that some headset
-    /// decodes goes on for it, failed only for the others (see `displays_part`).
-    pub fn stop_too_big(&mut self) {
-        for (id, (w, h), codec) in self.router.take_too_big() {
-            let Some(s) = self.screens.get(&id) else {
-                continue;
-            };
-            if !self.router.still_too_big(id) {
-                continue;
-            }
-            let why = too_big_why((w, h), codec);
-            warn!("{}: {why}", s.name());
-            if s.is_window() {
-                // Said with no display: its name says which.
-                let named = format!("{}: {why}", s.name());
-                self.close_window_panel(id);
-                self.router.send_all(&HostMsg::Problem {
-                    error: state::ErrorCode::BAD_SIZE,
-                    detail: state::clip(&named, state::MAX_DETAIL),
-                    display: None,
-                });
-                continue;
-            }
-            if s.is_physical() {
-                self.stop_physical(id);
-            }
-            if let Some(s) = self.screens.get_mut(&id) {
-                s.encoding = None;
-                s.state = ScreenState::Failed {
-                    error: state::ErrorCode::BAD_SIZE,
-                    why,
-                };
-            }
-            self.too_big.insert(id, ((w, h), codec));
+    /// The headset of `session`, which decodes what `caps` says, came: the streams
+    /// larger than every headset with a session decodes now stand failed, before the
+    /// headset hears of them.
+    pub fn fits_attach(&mut self, session: SessionId, caps: &state::HeadsetCaps) {
+        self.fits.attach(session, caps.clone());
+        self.too_big_now();
+    }
+
+    /// The session of `session` ended: a stream only its headset decoded is now larger
+    /// than every headset left decodes, and stands failed.
+    pub fn fits_detach(&mut self, session: SessionId) {
+        self.fits.detach(session);
+        self.too_big_now();
+    }
+
+    /// Stops every stream larger than every headset with a session decodes now (see
+    /// [`Displays::too_big`]).
+    fn too_big_now(&mut self) {
+        let streams = self.router.stream_formats();
+        for id in self.fits.too_big_of(&streams) {
+            self.too_big(id);
         }
+    }
+
+    /// Stops stream `id` if it is larger than every headset with a session decodes
+    /// (looked at as its encoder says its size, `Event::StreamSized`, and as headsets
+    /// come and go, see `crate::too_big`): a monitor or a display of the PC stands
+    /// `Failed` with `BAD_SIZE` and why, and is tried again with the next headset or
+    /// codec; a window panel closes, its window back where it was, and the headsets
+    /// hear why. One that some headset decodes goes on for it, failed only for the
+    /// others (see `displays_part`).
+    pub fn too_big(&mut self, id: ScreenId) {
+        // Its size as the stream goes now: it may have started over since, in another
+        // size or codec, or have no size yet.
+        let Some(((w, h), codec)) = self.router.stream_format(id) else {
+            return;
+        };
+        if !self.fits.too_big_for_all(codec, (w, h)) {
+            return;
+        }
+        let Some(s) = self.screens.get(&id) else {
+            return;
+        };
+        let why = too_big_why((w, h), codec);
+        warn!("{}: {why}", s.name());
+        if s.is_window() {
+            // Said with no display: its name says which.
+            let named = format!("{}: {why}", s.name());
+            self.close_window_panel(id);
+            self.router.send_all(&HostMsg::Problem {
+                error: state::ErrorCode::BAD_SIZE,
+                detail: state::clip(&named, state::MAX_DETAIL),
+                display: None,
+            });
+            return;
+        }
+        if s.is_physical() {
+            self.stop_physical(id);
+        }
+        if let Some(s) = self.screens.get_mut(&id) {
+            s.encoding = None;
+            s.state = ScreenState::Failed {
+                error: state::ErrorCode::BAD_SIZE,
+                why,
+            };
+        }
+        self.too_big.insert(id, ((w, h), codec));
     }
 
     /// Whether display `id` waits for a headset or codec it fits.
@@ -237,6 +270,97 @@ impl Displays {
             && headsets
                 .iter()
                 .all(|h| h.has(state::caps::headset::ROWS_UP))
+    }
+
+    /// The headsets with a session are `headsets` now (one is about to get its route,
+    /// or one left), or the desktop said whether it tells the pointer: the
+    /// pointer goes apart from the pictures while the desktop tells it and every one of
+    /// them draws it ([`crate::cursor::apart_for`]), else into the pictures, and the
+    /// router hears so. Without a headset nothing changes: one that loses its
+    /// connection for a moment and comes back starts no encoder over.
+    pub fn cursor_follow<'a>(
+        &mut self,
+        headsets: impl IntoIterator<Item = &'a state::HeadsetCaps>,
+    ) {
+        let mut headsets = headsets.into_iter().peekable();
+        if headsets.peek().is_none() {
+            return;
+        }
+        let apart = self.tells_cursor() && crate::cursor::apart_for(headsets);
+        if apart == self.cursor_apart {
+            return;
+        }
+        self.cursor_apart = apart;
+        info!(
+            "the mouse pointer {}",
+            if apart {
+                "goes apart from the pictures"
+            } else {
+                "goes into the pictures"
+            }
+        );
+        self.router.cursor().set_apart(apart);
+    }
+
+    /// How many frames each stream gets is decided anew at the time now
+    /// ([`Priority::levels`]), and the router sets every encoder's gate to it. Called
+    /// on every change below, and by [`Displays::levels_in_time`].
+    pub fn levels_follow(&mut self) {
+        let now = Instant::now();
+        let levels = self.priority.levels(now);
+        self.router.set_levels(levels);
+        self.levels_next = self.priority.due(now);
+    }
+
+    /// On a pass of the control loop: a stream the gaze left gets fewer frames
+    /// [`crate::priority::HOLD`] later (see [`Displays::levels_due`]). Only then are
+    /// the levels decided anew; nothing else changes them between the calls above.
+    pub fn levels_in_time(&mut self) {
+        if self.levels_next.is_some_and(|at| at <= Instant::now()) {
+            self.levels_follow();
+        }
+    }
+
+    /// When a stream next gets fewer frames by itself: the control loop wakes then.
+    pub fn levels_due(&self) -> Option<Instant> {
+        self.priority.due(Instant::now())
+    }
+
+    /// The headset of `session`, which can do what `caps` says, came, on the head
+    /// (`worn`) or not: until it says where it looks, every stream gets every frame.
+    pub fn levels_attach(&mut self, session: SessionId, caps: &state::HeadsetCaps, worn: bool) {
+        let tells = caps.has(state::caps::headset::GAZE);
+        self.priority.attach(session, worn, tells);
+        self.levels_follow();
+    }
+
+    /// The session of `session` ended: its headset counts for nothing.
+    pub fn levels_detach(&mut self, session: SessionId) {
+        self.priority.detach(session);
+        self.levels_follow();
+    }
+
+    /// The headset of `session` is on the head, or not (it counts for nothing, and
+    /// where it looked is forgotten), and "Focus" is on in it, or not.
+    pub fn levels_headset(&mut self, session: SessionId, worn: bool, focus: bool) {
+        self.priority.set_worn(session, worn);
+        self.priority.set_focus(session, focus);
+        self.levels_follow();
+    }
+
+    /// The headset of `session` looks at display `at` (none: at none of this PC's):
+    /// a stream looked at gets every frame at once, one the gaze left keeps them for
+    /// [`crate::priority::HOLD`].
+    pub fn levels_gaze(&mut self, session: SessionId, at: Option<ScreenId>) {
+        self.priority.gaze(session, at, Instant::now());
+        self.levels_follow();
+    }
+
+    /// The PC's active monitor is display `at` (none: none of them): that one gets
+    /// every frame.
+    pub fn levels_active(&mut self, at: Option<ScreenId>) {
+        self.priority.set_active(at);
+        self.levels_follow();
     }
 
     /// The codec the streams go in when `codec` is chosen and the headsets with a

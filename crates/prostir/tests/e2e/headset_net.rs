@@ -311,6 +311,7 @@ fn the_other_way_round_while_the_pc_dialog_is_up() {
     let mut pc = Pc::start(
         &dir,
         &Options {
+            pair: true,
             typed_code: Some(CODE.into()),
             typed_code_delay: Duration::from_secs(60),
             ..Options::default()
@@ -389,7 +390,13 @@ fn a_picture_stays_clear_of_a_pairing_code_that_is_good() {
     let dir = TestDir::new("headset-net-picture-code");
     dir.save_monitors(TWO_MONITORS);
     let (mut net, rx, _) = headset(&dir.path().join("headset"));
-    let pc = Pc::start(&dir, &Options::default());
+    let pc = Pc::start(
+        &dir,
+        &Options {
+            pair: true,
+            ..Options::default()
+        },
+    );
     let Some(bus) = &pc.bus else {
         return;
     };
@@ -477,19 +484,49 @@ fn a_picture_stays_clear_of_a_pairing_code_that_is_good() {
 /// (the person at the PC types it); both sides trust each other, and the session opens.
 #[test]
 fn the_headset_pairs_with_a_new_pc() {
-    let dir = TestDir::new("headset-net-pair");
+    pairs_with_a_new_pc("headset-net-pair", false);
+}
+
+/// A PC set up anew (a new key, no headsets) where a trusted one was: a new PC to the
+/// headset, offered and paired as any other.
+#[test]
+fn the_headset_pairs_with_a_pc_set_up_anew() {
+    pairs_with_a_new_pc("headset-net-pair-anew", true);
+}
+
+/// A new PC offered, without the headset's key (the PC's log says, at debug, that the
+/// handshake ended before its last message), then paired as the user agreed. `anew`: the
+/// headset trusted the PC under the key it had before it was set up anew.
+fn pairs_with_a_new_pc(name: &str, anew: bool) {
+    let dir = TestDir::new(name);
     dir.save_monitors(TWO_MONITORS);
+    let old_key = anew.then(|| {
+        let _keys = dir.pair();
+        let old = dir.pc_key();
+        std::fs::remove_file(dir.path().join("config/prostir/identity")).unwrap();
+        dir.forget_headsets();
+        old
+    });
     let pc_key = dir.pc_key();
+    assert_ne!(old_key, Some(pc_key), "a new key");
     let id = headset::ids::PcId::of(&pc_key);
+    let started = Instant::now();
     let (mut net, rx, _) = headset(&dir.path().join("headset"));
-    let pc = Pc::start(
+    let mut pc = Pc::start(
         &dir,
         &Options {
+            pair: true,
             typed_code: Some(CODE.into()),
+            // The headset's early close is logged at debug.
+            env: vec![("RUST_LOG".into(), "info,prostir::listen=debug".into())],
             ..Options::default()
         },
     );
     dial(&net, 1, &pc);
+    eprintln!(
+        "{:?} dialled, waiting for the offer to pair",
+        started.elapsed()
+    );
     let key = wait(&rx, START, |e| match e {
         NetEvent::PairOffer {
             key,
@@ -499,6 +536,15 @@ fn the_headset_pairs_with_a_new_pc() {
         _ => None,
     });
     assert_eq!(key, pc_key);
+    let line = pc.wait_log(SOON, "before the handshake's last message");
+    assert!(
+        line.contains("DEBUG"),
+        "an ordinary end, not a warning: {line}"
+    );
+    eprintln!(
+        "{:?} offered, waiting for the first connection to end",
+        started.elapsed()
+    );
     wait(&rx, START, |e| {
         matches!(
             e,
@@ -510,19 +556,39 @@ fn the_headset_pairs_with_a_new_pc() {
         .then_some(())
     });
     dial_to_pair(&net, 2, &pc, key, false);
+    eprintln!(
+        "{:?} dialled to pair, waiting for the code",
+        started.elapsed()
+    );
     let code = wait(&rx, START, |e| match e {
         NetEvent::Pairing { code, .. } => Some(code),
         _ => None,
     });
     assert_eq!(code.as_deref(), Some("314 159"));
-    let paired = wait(&rx, START, |e| match e {
-        NetEvent::Paired(list) if !list.is_empty() => Some(list),
-        _ => None,
-    });
-    assert_eq!(paired[0].pc, id);
-    wait(&rx, START, |e| {
-        matches!(e, NetEvent::Connected { pc, .. } if pc == id).then_some(())
-    });
+    eprintln!(
+        "{:?} code shown, waiting for the pairing and the session",
+        started.elapsed()
+    );
+    // The PC kept among the paired ones (the network thread) and the session open (the
+    // connection's thread), in either order: two threads say them.
+    let (mut paired, mut connected) = (None, false);
+    while paired.is_none() || !connected {
+        match wait(&rx, START, |e| match e {
+            NetEvent::Paired(list) if list.iter().any(|p| p.pc == id) => Some(Some(list)),
+            NetEvent::Connected { pc, .. } if pc == id => Some(None),
+            _ => None,
+        }) {
+            Some(list) => paired = Some(list),
+            None => connected = true,
+        }
+        eprintln!(
+            "{:?} paired: {}, connected: {connected}",
+            started.elapsed(),
+            paired.is_some()
+        );
+    }
+    let paired = paired.expect("the PC among the paired ones");
+    assert_eq!(paired.len(), 1 + usize::from(anew), "{paired:?}");
     assert!(net.stop(Duration::from_secs(2)));
     pc.quit();
 }
@@ -539,7 +605,13 @@ fn the_headset_pairs_again_when_the_pc_forgot_it() {
     let pc_key = dir.pc_key();
     let id = headset::ids::PcId::of(&pc_key);
     let (mut net, rx, _) = headset(&dir.path().join("headset"));
-    let pc = Pc::start(&dir, &Options::default());
+    let pc = Pc::start(
+        &dir,
+        &Options {
+            pair: true,
+            ..Options::default()
+        },
+    );
     if pc.bus.is_none() {
         eprintln!("no session bus: the PC's code cannot be read, skipped");
         return;
@@ -726,7 +798,7 @@ fn a_stale_secret_still_finds_the_pc() {
     };
     assert_eq!(ctl.code, 0, "{ctl:?}");
     pc.wait_log(SOON, "a new find secret");
-    assert_ne!(dir.find_secret(), old);
+    dir.new_find_secret(old, SOON);
     let headset_dir = dir.path().join("headset");
     let (mut net, rx, _) = headset_asking(&headset_dir, Some(pc.discovery.unwrap().port()));
     let heard = ask(&net, &rx, 1, Some(pc.addr));
@@ -818,7 +890,13 @@ fn a_pc_without_a_dialog_is_not_asked_again() {
     dir.save_monitors(TWO_MONITORS);
     let id = headset::ids::PcId::of(&dir.pc_key());
     let (mut net, rx, _) = headset(&dir.path().join("headset"));
-    let pc = Pc::start(&dir, &Options::default());
+    let pc = Pc::start(
+        &dir,
+        &Options {
+            pair: true,
+            ..Options::default()
+        },
+    );
     dial(&net, 1, &pc);
     let key = wait(&rx, START, |e| match e {
         NetEvent::PairOffer { key, .. } => Some(key),

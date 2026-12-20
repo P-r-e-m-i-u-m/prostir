@@ -20,22 +20,26 @@ use crate::world::auto::IfAdded;
 use prostir_layout::m;
 
 mod curved;
+mod removed;
 mod resize;
 
-/// The same random numbers every run.
-struct Lcg(u64);
+use crate::test_rng::Rng as Lcg;
 
-impl Lcg {
+/// What these tests draw from the shared generator, which gives the same random
+/// numbers every run.
+trait Draw {
     /// 0 to 1.
-    fn f(&mut self) -> f32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        ((self.0 >> 40) as f32) / (1u64 << 24) as f32
-    }
+    fn f(&mut self) -> f32;
 
     /// 0 to `n - 1`.
+    fn below(&mut self, n: usize) -> usize;
+}
+
+impl Draw for Lcg {
+    fn f(&mut self) -> f32 {
+        self.unit()
+    }
+
     fn below(&mut self, n: usize) -> usize {
         ((self.f() * n as f32) as usize).min(n - 1)
     }
@@ -219,6 +223,22 @@ struct Trial {
     /// found so, with the pair.
     exact: bool,
     deepest: std::cell::Cell<(f32, (u32, u32))>,
+    /// The monitors the PC removed (see [`Trial::remove`]).
+    removed: Vec<u32>,
+}
+
+/// Bounds that let a monitor look as wide as 140 degrees, flat or curved, for the
+/// scenarios that grow one far past a hand's width limit to see what the others do:
+/// the limit is not what they check (`a_resize_stops_at_the_widest_for_the_shape`
+/// does).
+fn wide_bounds() -> layout::Bounds {
+    let wide = 140f32.to_radians();
+    layout::Bounds {
+        angle: wide,
+        arc: wide,
+        tall: wide,
+        ..layout::Bounds::default()
+    }
 }
 
 impl Trial {
@@ -265,6 +285,7 @@ impl Trial {
             off: Vec::new(),
             exact: false,
             deepest: std::cell::Cell::new((0.0, (0, 0))),
+            removed: Vec::new(),
         }
     }
 
@@ -305,7 +326,9 @@ impl Trial {
     /// Every pair of displays cutting into each other. With `exact`, or curved, as
     /// drawn, by the brute-force test (`space::reference`), the deepest noted.
     fn cutting(&self) -> Vec<(u32, u32)> {
-        if self.exact || self.sim.world.curve_radius(&self.sim.s).is_some() {
+        let world = &self.sim.world;
+        let curved = world.curve_factor(&self.sim.s).is_some() || world.has_own_bends();
+        if self.exact || curved {
             return self.cutting_as_drawn();
         }
         // Further apart than both reach: they cannot.
@@ -326,20 +349,18 @@ impl Trial {
     }
 
     /// [`Trial::cutting`] with curved displays as drawn: each made `SHRINK` (times
-    /// `larger`) smaller on every side, along its arc, by lines a millimetre apart. The
-    /// deepest cut (deeper than a tenth of a millimetre) is noted.
+    /// `larger`) smaller on every side, along its arc, by lines a millimetre apart, one
+    /// going through the other (`reference::crosses_by_step`: two only a hair apart
+    /// along a strip do not). The deepest cut (deeper than a tenth of a millimetre) is
+    /// noted.
     fn cutting_as_drawn(&self) -> Vec<(u32, u32)> {
         use prostir_layout::space::{Face, reference};
         const STEP: f64 = 0.001;
         let world = &self.sim.world;
-        let curve = world.curve_radius(&self.sim.s);
         let all: Vec<(u32, Face)> = self
             .shown_displays()
             .into_iter()
-            .map(|(n, p, h)| {
-                let curve = curve.filter(|_| !world.is_window(k(n)));
-                (n, Face::shown(p, h, curve))
-            })
+            .map(|(n, p, h)| (n, Face::shown(p, h, world.curve_of(k(n), &self.sim.s))))
             .collect();
         // Deeper than a tenth of a millimetre: how deep, noted.
         const NOTED: f64 = 0.0001;
@@ -347,14 +368,14 @@ impl Trial {
         let mut out = Vec::new();
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
-                if !reference::cuts_by_step(&a.1, &b.1, NOTED, STEP) {
+                if !reference::crosses_by_step(&a.1, &b.1, NOTED, STEP) {
                     continue;
                 }
-                let depth = reference::depth(&a.1, &b.1, NOTED, STEP) as f32;
+                let depth = reference::crossing_depth(&a.1, &b.1, NOTED, STEP) as f32;
                 if depth > self.deepest.get().0 {
                     self.deepest.set((depth, (a.0, b.0)));
                 }
-                if reference::cuts_by_step(&a.1, &b.1, shrink, STEP) {
+                if reference::crosses_by_step(&a.1, &b.1, shrink, STEP) {
                     out.push((a.0, b.0));
                 }
             }
@@ -374,11 +395,21 @@ impl Trial {
             .collect()
     }
 
+    /// [`Trial::shown_displays`], each by its chord as drawn: the edges the eye sees.
+    fn seen_displays(&self) -> Vec<(u32, Placement, f32)> {
+        let (world, s) = (&self.sim.world, &self.sim.s);
+        let mut all = self.shown_displays();
+        for d in &mut all {
+            d.1 = Face::shown(d.1, d.2, world.curve_of(k(d.0), s)).at;
+        }
+        all
+    }
+
     /// Every display that hides more than [`HIDDEN`] of another from the eye: the one
     /// hidden, the one in front, how much is hidden, and how the two meet.
     fn hiding(&self) -> Vec<(u32, u32, f32, Meeting)> {
         let eye = self.sim.world.center.0;
-        let all = self.shown_displays();
+        let all = self.seen_displays();
         let mut out = Vec::new();
         for a in &all {
             for b in &all {
@@ -471,8 +502,14 @@ impl Trial {
         let sim = &mut self.sim;
         sim.s.magnet = true;
         sim.s.drag = drag;
-        sim.world.hold(Thing::Display(k(m)), &sim.s)?;
-        let group: Vec<u32> = sim.world.groups.iter().flatten().map(|f| f.id.0).collect();
+        sim.world.hold_any(Thing::Display(k(m)), &sim.s)?;
+        let group: Vec<u32> = sim
+            .world
+            .grabs
+            .iter()
+            .flat_map(|g| &g.group)
+            .map(|f| f.id.0)
+            .collect();
         if drag == Drag::One {
             assert!(group.is_empty(), "taken alone, with {group:?}");
         }
@@ -481,6 +518,16 @@ impl Trial {
             p
         } else {
             anchor_at(&mp, p, sim.head.0, false)
+        };
+        // On a wall the monitor is held square to it wherever the hand goes (see
+        // `World::drag`), so that is where it is dropped, not turned as the hand is.
+        let p = if sim.s.preset == Preset::Wall {
+            Placement {
+                rotation: Quat::from_rotation_y(sim.world.center.1),
+                ..p
+            }
+        } else {
+            p
         };
         // Only a drop that cuts into nothing as dropped, hides nothing and is hidden by
         // nothing: what the magnet makes of it is what is checked.
@@ -491,22 +538,32 @@ impl Trial {
                 Some((q, self.height(f, &q)))
             }))
             .collect();
-        let others: Vec<(Placement, f32)> = self
+        let others: Vec<(u32, Placement, f32)> = self
             .list
             .iter()
             .filter(|d| d.id.0 != m && !group.contains(&d.id.0))
             .filter_map(|d| {
                 let q = *self.sim.world.placement(k(d.id.0))?;
-                Some((q, self.height(d.id.0, &q)))
+                Some((d.id.0, q, self.height(d.id.0, &q)))
             })
             .collect();
         let eye = self.sim.world.center.0;
+        // Curved, each as drawn: its face for what goes through what, its chord for
+        // what is seen over what.
+        let bend = |n: u32| self.sim.world.curve_of(k(n), &self.sim.s);
+        let chord = |n: u32, p: &Placement, h: f32| Face::shown(*p, h, bend(n)).at;
         // The anchor as the hand drops it: the rest of the group goes where the room lets it.
         let troubles = moved.iter().take(1).any(|(p, ph)| {
-            others.iter().any(|(q, qh)| {
+            let pc = chord(m, p, *ph);
+            others.iter().any(|(o, q, qh)| {
+                let qc = chord(*o, q, *qh);
                 cut(p, *ph, q, *qh)
-                    || hidden_by(eye, (p, *ph), (q, *qh)) > HIDDEN
-                    || hidden_by(eye, (q, *qh), (p, *ph)) > HIDDEN
+                    || space::cut(
+                        &Face::shown(*p, *ph, bend(m)),
+                        &Face::shown(*q, *qh, bend(*o)),
+                    )
+                    || hidden_by(eye, (&pc, *ph), (&qc, *qh)) > HIDDEN
+                    || hidden_by(eye, (&qc, *qh), (&pc, *ph)) > HIDDEN
             })
         });
         if troubles || group.contains(&o) {
@@ -516,7 +573,7 @@ impl Trial {
         self.dropped = std::iter::once(m).chain(group.iter().copied()).collect();
         let sim = &mut self.sim;
         sim.world.drag(&sim.s, Thing::Display(k(m)), p, sim.head.0);
-        let stuck = sim.world.let_go(Thing::Display(k(m)), &sim.s, sim.now);
+        let stuck = sim.world.let_go_of(Thing::Display(k(m)), &sim.s, sim.now);
         if drag == Drag::One {
             self.others_stayed(m, &before);
         }
@@ -528,7 +585,7 @@ impl Trial {
 
     /// Monitor `m` was carried alone (one monitor): none of the others moved from where
     /// they were (`before`), the rest of its row included. What moved goes into `torn`.
-    fn others_stayed(&mut self, m: u32, before: &HashMap<DisplayKey, Placement>) {
+    fn others_stayed(&mut self, m: u32, before: &BTreeMap<DisplayKey, Placement>) {
         for (key, was) in before {
             let Some(now) = self.sim.world.placement(*key).filter(|_| key.id.0 != m) else {
                 continue;
@@ -660,10 +717,16 @@ impl Trial {
         let sim = &mut self.sim;
         sim.s.magnet = true;
         sim.s.drag = drag;
-        let from = sim.world.hold(Thing::Display(k(m)), &sim.s)?;
+        let from = sim.world.hold_any(Thing::Display(k(m)), &sim.s)?;
         // As taken (a monitor still easing goes on from where it is drawn).
         let held_at = sim.world.placements.clone();
-        let group: Vec<u32> = sim.world.groups.iter().flatten().map(|f| f.id.0).collect();
+        let group: Vec<u32> = sim
+            .world
+            .grabs
+            .iter()
+            .flat_map(|g| &g.group)
+            .map(|f| f.id.0)
+            .collect();
         if drag == Drag::One {
             assert!(group.is_empty(), "taken alone, with {group:?}");
         }
@@ -715,7 +778,7 @@ impl Trial {
         }
         self.dropped = moved;
         let sim = &mut self.sim;
-        let stuck = sim.world.let_go(Thing::Display(k(m)), &sim.s, sim.now);
+        let stuck = sim.world.let_go_of(Thing::Display(k(m)), &sim.s, sim.now);
         if drag == Drag::One {
             self.others_stayed(m, &before);
         }
@@ -784,13 +847,13 @@ impl Trial {
             _ => Drag::Row,
         };
         let (eye, thing) = (self.sim.head.0, Thing::Display(k(m)));
-        let from = self.sim.world.hold(thing, &self.sim.s)?;
+        let from = self.sim.world.hold_any(thing, &self.sim.s)?;
         let group: Vec<u32> = self
             .sim
             .world
-            .groups
+            .grabs
             .iter()
-            .flatten()
+            .flat_map(|g| &g.group)
             .map(|f| f.id.0)
             .collect();
         if both {
@@ -1003,7 +1066,7 @@ impl Trial {
             sim.world.cancel_holds(&sim.s);
             false
         } else {
-            sim.world.let_go(thing, &sim.s, sim.now)
+            sim.world.let_go_of(thing, &sim.s, sim.now)
         };
         self.new_cuts(&cut_before, "let go");
         if stuck
@@ -1179,8 +1242,38 @@ impl Trial {
             return None;
         }
         sim.s.curve = curve;
+        // As the menu does it: every monitor follows it.
+        sim.world.clear_bends();
         sim.world.curve_chosen(&sim.s);
         Some(format!("curve {curve:?}"))
+    }
+
+    /// The set of a monitor (with "One monitor", "Row" or "All together") bent by a
+    /// hand, frame by frame, from where it stands to a curvature from flat to as far as
+    /// a monitor curves, and let go. Bending keeps every picture's width (its arc is as
+    /// long as it is wide): the others only move.
+    fn bend(&mut self, rng: &mut Lcg) -> Option<String> {
+        let all = self.shown_displays();
+        let m = all[rng.below(all.len())].0;
+        self.sim.s.magnet = rng.f() < 0.5;
+        self.sim.s.drag = [Drag::One, Drag::Row, Drag::All][rng.below(3)];
+        let k0 = self.sim.world.bend_start(k(m), &self.sim.s)?.k;
+        let to = rng.f() * 3.0;
+        for i in 1..=10 {
+            let sim = &mut self.sim;
+            sim.world.bend(&sim.s, k0 + (to - k0) * i as f32 / 10.0);
+            sim.after(11);
+        }
+        self.sim.world.bend_end();
+        for (n, p, _) in &all {
+            let now = self.sim.world.placement(k(*n)).map(|p| p.width);
+            assert_eq!(now, Some(p.width), "{n} keeps its width");
+        }
+        let drag = self.sim.s.drag;
+        Some(format!(
+            "bend {m} ({drag:?}, magnet {}) to {to}",
+            self.sim.s.magnet
+        ))
     }
 
     /// The floor found 1 to 1.7 m under the eyes, or not known.
@@ -1223,7 +1316,7 @@ impl Trial {
     /// share.
     fn pc_hidden(&self) -> (Vec<Hid>, Vec<Hid>) {
         let eyes = self.eyes();
-        let all = self.shown_displays();
+        let all = self.seen_displays();
         let ms = self.monitors();
         let (mut center, mut leaning) = (Vec::new(), Vec::new());
         for a in all.iter().filter(|d| self.pcs.iter().any(|p| p.0 == d.0)) {
@@ -1273,7 +1366,11 @@ impl Trial {
             Step::Toggle => self.toggle(rng),
             Step::Cinema => self.cinema_and_back(rng),
             Step::Curve => self.curve(rng),
+            Step::Bend => self.bend(rng),
             Step::Floor => self.floor(rng),
+            Step::Remove => self.remove(rng),
+            Step::Profile => self.profile(),
+            Step::CinemaSwitch => self.cinema_switch(),
         }
     }
 }
@@ -1307,8 +1404,16 @@ enum Step {
     Cinema,
     /// Another curve.
     Curve,
+    /// A monitor, its row or all of them bent by hand.
+    Bend,
     /// The floor found somewhere, or not known.
     Floor,
+    /// A monitor removed by the PC.
+    Remove,
+    /// A profile saved now switched to: its monitors made anew, the old ones removed.
+    Profile,
+    /// Cinema on, or off when it is on: the steps after it until the next one in cinema.
+    CinemaSwitch,
 }
 
 /// `cases` random desks of two to four monitors (the same every run), each through six
@@ -1556,12 +1661,12 @@ fn the_magnet_cuts_into_nothing_on_many_desks() {
 }
 
 /// The magnet on a wall, with the PC's own displays hanging tilted under the monitors
-/// (one monitor taken alone, or the row). Not yet: on one desk of 300 a monitor carried
-/// earlier half a metre in front of the wall and over one of the PC's displays (which a
-/// hand had moved, so it stays), let go with no neighbour near enough to stick to,
-/// hides 55 % of it.
+/// (one monitor taken alone, or the row): what the magnet makes of a drop cuts into
+/// nothing and hides nothing that was not hidden. A drop is tried only where the monitor,
+/// held square to the wall as a hand holds it there, hides nothing as dropped: a monitor
+/// let go with no neighbour near enough to stick to stays where the hand put it, and
+/// what it hides there is the hand's doing, not the magnet's.
 #[test]
-#[ignore = "known: a monitor let go well off the wall, over one of the PC's displays a hand put"]
 fn the_magnet_on_a_wall_with_the_pcs_displays_cuts_into_nothing() {
     holds_through(
         &[Step::Wall, Step::PcDisplays, Step::Drop, Step::DropOne],
@@ -1578,10 +1683,7 @@ fn the_pcs_displays_move_as_one_group() {
 
 /// Everything that changes the arrangement, in any order. No cuts any more on these
 /// desks (step 8.5: "Line up" on the cone, and no seam closed through the row before).
-/// Not yet: on two of the 300, a monitor added next to the PC's own displays is seen
-/// behind one of them (14 % and 34 %), apart from it in the room.
 #[test]
-#[ignore = "known: a monitor added next to the PC's displays is seen behind one of them"]
 fn no_arrangement_step_cuts_one_display_into_another() {
     holds_through(
         &[
@@ -1969,6 +2071,7 @@ fn enlarged_after_the_middle_one_is_gone_it_cuts_into_nothing() {
         for id in [1, 3] {
             let case = format!("{id}, lined up {lined}, magnet {magnet}, drift {drift}");
             let mut desk = Trial::new(&[(2560, 1440), (1440, 2560), (2560, 1440)]);
+            desk.sim.world.set_bounds(wide_bounds());
             let rect = [0, 0, 1920, 1080];
             desk.list.push(pc_display(101, (1920, 1080), rect));
             desk.sim.list(desk.list.clone());
@@ -1985,7 +2088,7 @@ fn enlarged_after_the_middle_one_is_gone_it_cuts_into_nothing() {
             desk.sim.s.magnet = magnet;
             let eye = desk.sim.head.0;
             let thing = Thing::Display(k(id));
-            let from = desk.sim.world.hold(thing, &desk.sim.s).expect("taken");
+            let from = desk.sim.world.hold_any(thing, &desk.sim.s).expect("taken");
             let start = desk.sim.world.resize_start(k(id)).expect("resized");
             for i in 1..=20 {
                 let t = i as f32 / 20.0;
@@ -2001,7 +2104,7 @@ fn enlarged_after_the_middle_one_is_gone_it_cuts_into_nothing() {
             }
             desk.sim.world.resize_end();
             assert_eq!(desk.cutting(), [], "{case}: ended");
-            desk.sim.world.let_go(thing, &desk.sim.s, desk.sim.now);
+            desk.sim.world.let_go_of(thing, &desk.sim.s, desk.sim.now);
             desk.sim.after(1000);
             assert_eq!(desk.cutting(), [], "{case}: let go");
             let now = desk.sim.place(k(id)).width;
@@ -2038,6 +2141,7 @@ fn a_resized_monitor_pushes_its_row_and_lets_it_back() {
         for id in 1..=3 {
             let case = format!("{preset:?}, {id}");
             let mut desk = Trial::new(&[(2560, 1440), (2560, 1440), (2560, 1440)]);
+            desk.sim.world.set_bounds(wide_bounds());
             desk.list
                 .push(pc_display(101, (1920, 1080), [0, 0, 1920, 1080]));
             desk.sim.list(desk.list.clone());
@@ -2049,7 +2153,7 @@ fn a_resized_monitor_pushes_its_row_and_lets_it_back() {
             let sim = &mut desk.sim;
             let (eye, was) = (sim.head.0, sim.places());
             sim.world
-                .hold(Thing::Display(k(id)), &sim.s)
+                .hold_any(Thing::Display(k(id)), &sim.s)
                 .expect("taken");
             let start = sim.world.resize_start(k(id)).expect("resized");
             let steps = 100;

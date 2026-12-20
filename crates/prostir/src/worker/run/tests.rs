@@ -1,6 +1,6 @@
 use super::super::WantedScreen;
-use super::encoders::kept_note;
-use super::place::{follow_rescaled, is_the_headsets, origin_at};
+use super::encoders::{encoder_sink, kept_note};
+use super::place::{follow_rescaled, origin_at};
 use super::*;
 use crate::encoder::Input;
 use crate::platform::{
@@ -187,6 +187,26 @@ impl Desktop for Stub {
 }
 
 /// Monitors `specs` (id, number, width), none streaming (no encoders here).
+/// Whether GStreamer's x264 is here, which the tests with a real encoder need (said
+/// when not: they are skipped).
+fn has_x264() -> bool {
+    gstreamer::init().unwrap();
+    let here = gstreamer::ElementFactory::find("x264enc").is_some();
+    if !here {
+        eprintln!("skipped: no x264enc");
+    }
+    here
+}
+
+/// The screens of `specs` as [`wanted`] has them, each streaming.
+fn streamed(specs: &[(u32, u32, u32)]) -> Wanted {
+    let mut wanted = wanted(specs);
+    for (_, s) in &mut wanted.screens {
+        s.stream = true;
+    }
+    wanted
+}
+
 fn wanted(specs: &[(u32, u32, u32)]) -> Wanted {
     let screens = specs
         .iter()
@@ -353,36 +373,6 @@ fn a_plan_moves_with_a_primary_at_the_origin() {
     assert_eq!(origin_at(&positions, None), (0, 0));
 }
 
-/// The headset's plan read back from `SetLayout` is recognised as its plan,
-/// shifted as a whole too; a plan that moved one monitor is not.
-#[test]
-fn the_headsets_plan_is_recognised() {
-    let spot = |id, x, y| desk::Spot {
-        id,
-        x,
-        y,
-        w: 640,
-        h: 360,
-    };
-    let headset = [spot(0u8, 0, 360), spot(1, 640, 300)];
-    let boxes = desk::Boxes::new(
-        headset
-            .iter()
-            .map(|s| {
-                let (c, m) = s.wire();
-                let size = desk::Size { w: s.w, h: s.h };
-                (s.id, desk::SeenBox::from_wire(c, m, size), size)
-            })
-            .collect(),
-    );
-    assert!(is_the_headsets(&headset, &boxes));
-    let shifted = [spot(0, 0, 60), spot(1, 640, 0)];
-    assert!(is_the_headsets(&shifted, &boxes));
-    let moved = [spot(0, 0, 360), spot(1, 640, 0)];
-    assert!(!is_the_headsets(&moved, &boxes));
-    assert!(!is_the_headsets(&moved, &desk::Boxes::new(Vec::new())));
-}
-
 /// A monitor made anew (its size did not come back) that cannot be made again leaves
 /// no stream behind: the headsets that had it hear that it ended.
 #[test]
@@ -435,12 +425,17 @@ fn a_monitor_that_cannot_be_made_again_ends_its_stream() {
         }],
         ..state::HeadsetCaps::default()
     };
-    router.attach(1, outbox.clone(), headset, true);
-    router.publish(1, &std::collections::BTreeSet::from([id]));
+    let route = crate::router::Route {
+        tx: outbox.clone(),
+        headset,
+        worn: true,
+        published: [id].into(),
+    };
+    router.set_routes(Arc::new(crate::router::Routes::new([(1, route)].into())));
     router.add_stream(id, Codec::H264, "Prostir-1".into());
     router.on_event(
         id,
-        crate::encoder::EncoderEvent::Size {
+        EncoderEvent::Size {
             width: 64,
             height: 32,
             kbps: 30_000,
@@ -449,7 +444,7 @@ fn a_monitor_that_cannot_be_made_again_ends_its_stream() {
     );
     router.on_event(
         id,
-        crate::encoder::EncoderEvent::Frame {
+        EncoderEvent::Frame {
             pts_us: 0,
             keyframe: true,
             data: vec![0],
@@ -488,6 +483,10 @@ struct Harness {
     pauses: Mutex<Vec<(ScreenId, bool)>>,
     /// The screens whose encoder it said started, in order.
     started: Mutex<Vec<ScreenId>>,
+    /// The screens it said failed, in order.
+    failed: Mutex<Vec<ScreenId>>,
+    /// Where it said the outputs went, each time it laid the desktop out.
+    placed: Mutex<Vec<BTreeMap<OutputKey, state::DeskRect>>>,
     inbox: Arc<Inbox<Wanted, Job>>,
     received: std::sync::mpsc::Receiver<Event>,
     thread: std::thread::JoinHandle<()>,
@@ -551,6 +550,8 @@ impl Harness {
             router,
             pauses: Mutex::default(),
             started: Mutex::default(),
+            failed: Mutex::default(),
+            placed: Mutex::default(),
             inbox,
             received,
             thread,
@@ -580,10 +581,27 @@ impl Harness {
                     self.pauses.lock().unwrap().push((id, pause.is_some()));
                 }
                 Event::Desk(_, Done::Started { id, .. }) => self.started.lock().unwrap().push(id),
+                Event::Desk(_, Done::Failed { id, .. }) => self.failed.lock().unwrap().push(id),
+                Event::Desk(_, Done::Placed { on_desk, .. }) => {
+                    self.placed.lock().unwrap().push(on_desk);
+                }
                 Event::Desk(_, Done::Settled(n)) if n >= upto => return jobs,
                 _ => {}
             }
         }
+    }
+
+    /// Encoder number `encoder` of screen `id` says it broke (`by_source`: its source
+    /// lost its stream), as `encoder_sink` hands it over, waited for.
+    fn broke(&self, id: ScreenId, encoder: u64, by_source: bool) {
+        let why = "a test broke it".to_owned();
+        self.news(id, encoder, EncoderNews::Broke(Broke { why, by_source }));
+    }
+
+    /// Encoder number `encoder` of screen `id` says `news`, waited for.
+    fn news(&self, id: ScreenId, encoder: u64, news: EncoderNews) {
+        let upto = self.inbox.ask(Job::Encoder { id, encoder, news });
+        self.until(upto);
     }
 
     fn end(self) -> Vec<String> {
@@ -591,6 +609,43 @@ impl Harness {
         self.thread.join().unwrap();
         self.calls.lock().unwrap().clone()
     }
+}
+
+/// The desktop is laid out on the PC alone: the headset's plan, nudged by a hand's
+/// tremor in the same rows, leaves the layout as it was (the PC once took any plan of
+/// the headset as it came, trusting it to keep its own); one moved on purpose moves
+/// it.
+#[test]
+fn a_nudge_in_the_headset_moves_nothing_on_the_desktop() {
+    let harness = Harness::start();
+    // Two 640x360 monitors side by side, the right one `step` lower as seen, sent as
+    // the headset plans them (their centres in the pixels of the streams).
+    let seen = |step: i32| {
+        let mut w = wanted(&[(1, 1, 640), (2, 2, 640)]);
+        let at = |id, center, middle| desk::Entry {
+            id: ScreenId::saved(id),
+            center: Some(center),
+            middle: Some(middle),
+        };
+        w.layout.rows = vec![vec![at(1, 320, 180), at(2, 960, 180 + step)]];
+        w
+    };
+    let right = || {
+        let placed = harness.placed.lock().unwrap();
+        let last = placed.last().expect("laid out");
+        let rect = last[&OutputKey::new("Prostir-2")];
+        (rect.x, rect.y)
+    };
+    // A step of 100 px is more than a hand leaves (36 px here): kept.
+    harness.settle(seen(100));
+    assert_eq!(right(), (640, 100));
+    // 10 px more: a hand's tremor.
+    harness.settle(seen(110));
+    assert_eq!(right(), (640, 100), "a nudge moved the desktop");
+    // Lined up on purpose.
+    harness.settle(seen(0));
+    assert_eq!(right(), (640, 0));
+    harness.end();
 }
 
 /// A scale given in the desktop's settings before the worker first looked is still
@@ -647,12 +702,15 @@ fn a_paused_output_removed_is_told_not_paused() {
 /// comes back by itself.
 #[test]
 fn a_stream_broken_while_paused_waits_for_its_output() {
+    if !has_x264() {
+        return;
+    }
     let harness = Harness::start();
-    harness.settle(wanted(&[(1, 1, 640)]));
+    harness.settle(streamed(&[(1, 1, 640)]));
     harness.paused.store(true, Ordering::Relaxed);
-    harness.router.broke(ScreenId::saved(1), true);
+    harness.broke(ScreenId::saved(1), 1, true);
     harness.tick();
-    harness.router.broke(ScreenId::saved(1), false);
+    harness.broke(ScreenId::saved(1), 1, false);
     harness.tick();
     harness.paused.store(false, Ordering::Relaxed);
     harness.tick();
@@ -662,6 +720,165 @@ fn a_stream_broken_while_paused_waits_for_its_output() {
     let made = calls.iter().filter(|c| *c == "make Prostir-1").count();
     assert_eq!(made, 1, "{calls:?}");
     assert!(!calls.iter().any(|c| c == "remove Prostir-1"), "{calls:?}");
+}
+
+/// An encoder that says it lost its source reaches the worker at once, from the
+/// encoder's own thread through `encoder_sink`: the screen is put right (here: it
+/// fails, to be made again) with no look after the outputs (`Job::Tick`) asked for.
+#[test]
+fn an_encoder_failure_is_seen_without_the_workers_tick() {
+    if !has_x264() {
+        return;
+    }
+    let harness = Harness::start();
+    harness.settle(streamed(&[(1, 1, 640)]));
+    let id = ScreenId::saved(1);
+    assert_eq!(*harness.started.lock().unwrap(), [id]);
+    // The first encoder this worker started.
+    let sink = encoder_sink(
+        id,
+        1,
+        "Prostir-1".into(),
+        Arc::clone(&harness.router),
+        harness.router.sender(id).expect("its stream"),
+        Arc::clone(&harness.inbox),
+        Arc::default(),
+    );
+    assert!(!sink(EncoderEvent::SourceLost("the node is gone".into())));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let failed = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match harness.received.recv_timeout(left) {
+            Ok(Event::Desk(_, Done::Failed { id: failed, .. })) => break Some(failed),
+            Ok(_) => {}
+            Err(_) => break None,
+        }
+    };
+    harness.end();
+    assert_eq!(failed, Some(id), "the worker heard of it by itself");
+}
+
+/// One failure said twice by the encoder it befell (its source lost, then the
+/// stream broken) is acted on once: the screen fails once, and is not started over
+/// for the second report.
+#[test]
+fn one_failure_said_twice_is_acted_on_once() {
+    if !has_x264() {
+        return;
+    }
+    let harness = Harness::start();
+    harness.settle(streamed(&[(1, 1, 640)]));
+    let id = ScreenId::saved(1);
+    harness.broke(id, 1, true);
+    harness.broke(id, 1, false);
+    harness.tick();
+    assert_eq!(*harness.failed.lock().unwrap(), [id], "failed once");
+    assert_eq!(*harness.started.lock().unwrap(), [id], "not started over");
+    let calls = harness.end();
+    let made = calls.iter().filter(|c| *c == "make Prostir-1").count();
+    assert_eq!(made, 1, "{calls:?}");
+}
+
+/// What an encoder that is not the screen's any more said (stopped, left behind, or
+/// one whose start failed after it began) changes nothing, though it reaches the
+/// worker: neither a failure nor a start over.
+#[test]
+fn news_of_an_encoder_no_longer_the_screens_changes_nothing() {
+    if !has_x264() {
+        return;
+    }
+    let harness = Harness::start();
+    harness.settle(streamed(&[(1, 1, 640)]));
+    let id = ScreenId::saved(1);
+    // The screen's encoder is the first; the second never ran.
+    harness.broke(id, 2, true);
+    harness.broke(id, 2, false);
+    harness.news(
+        id,
+        2,
+        EncoderNews::Unopened(NotOpened {
+            why: "an old one".into(),
+            short: false,
+            resumed: false,
+        }),
+    );
+    harness.tick();
+    assert_eq!(*harness.started.lock().unwrap(), [id], "not started over");
+    assert!(harness.failed.lock().unwrap().is_empty(), "not failed");
+    let calls = harness.end();
+    let times = |what: &str| calls.iter().filter(|c| *c == what).count();
+    assert_eq!(times("make Prostir-1"), 1, "{calls:?}");
+    assert_eq!(times("attach Prostir-1"), 1, "{calls:?}");
+}
+
+/// An encoder that says it did not open reaches the worker at once too: the stream
+/// starts over with the next encoder for it (or fails, with none left), with no look
+/// after the outputs asked for.
+#[test]
+fn an_encoder_that_did_not_open_is_seen_without_the_workers_tick() {
+    gstreamer::init().unwrap();
+    if gstreamer::ElementFactory::find("x264enc").is_none() {
+        eprintln!("skipped: no x264enc");
+        return;
+    }
+    let harness = Harness::start();
+    // A screen of its own: the catalog, shared by the tests, keeps the failure for it.
+    let id = ScreenId::saved(41);
+    let mut streamed = wanted(&[(41, 41, 640)]);
+    for (_, s) in &mut streamed.screens {
+        s.stream = true;
+    }
+    harness.settle(streamed);
+    assert_eq!(*harness.started.lock().unwrap(), [id]);
+    let sink = encoder_sink(
+        id,
+        1,
+        "Prostir-41".into(),
+        Arc::clone(&harness.router),
+        harness.router.sender(id).expect("its stream"),
+        Arc::clone(&harness.inbox),
+        Arc::default(),
+    );
+    assert!(!sink(EncoderEvent::Unopened(NotOpened {
+        why: "no room for one more".into(),
+        short: false,
+        resumed: false,
+    })));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let again = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match harness.received.recv_timeout(left) {
+            Ok(Event::Desk(_, Done::Started { id: i, .. } | Done::Failed { id: i, .. }))
+                if i == id =>
+            {
+                break true;
+            }
+            Ok(_) => {}
+            Err(_) => break false,
+        }
+    };
+    let calls = harness.end();
+    assert!(again, "the worker heard of it by itself: {calls:?}");
+}
+
+/// A retired encoder (stopped, or left behind) says nothing more: its failure does
+/// not reach the worker.
+#[test]
+fn a_retired_encoder_says_nothing() {
+    let inbox: Arc<Inbox<Wanted, Job>> = Arc::default();
+    let router = Arc::new(Router::new());
+    let stream = router.add_stream(ScreenId::saved(1), Codec::H264, "Prostir-1".into());
+    let sink = encoder_sink(
+        ScreenId::saved(1),
+        1,
+        "Prostir-1".into(),
+        router,
+        stream,
+        Arc::clone(&inbox),
+        Arc::new(AtomicBool::new(true)),
+    );
+    assert!(!sink(EncoderEvent::Failed("late".into())));
+    assert!(inbox.peek_newer().1.is_empty());
 }
 
 /// A monitor the desktop cannot make just now (GNOME telling a closing apart) is no
@@ -737,7 +954,7 @@ fn a_stream_broken_while_paused_starts_over_once_back() {
     let id = ScreenId::saved(1);
     assert_eq!(*harness.started.lock().unwrap(), [id]);
     harness.paused.store(true, Ordering::Relaxed);
-    harness.router.broke(id, true);
+    harness.broke(id, 1, true);
     harness.tick();
     harness.tick();
     assert_eq!(*harness.started.lock().unwrap(), [id], "not while paused");
@@ -796,11 +1013,10 @@ fn a_stream_broken_while_paused_starts_over_when_back_within_the_look() {
         not_yet: Arc::default(),
     };
     let (events, received) = crate::events::channel();
-    let router = Arc::new(Router::new());
     let shared = Shared {
         inbox: Arc::default(),
         steps: Arc::default(),
-        router: router.clone(),
+        router: Arc::new(Router::new()),
         events,
         generation: 1,
     };
@@ -821,8 +1037,14 @@ fn a_stream_broken_while_paused_starts_over_when_back_within_the_look() {
     };
     assert_eq!(started(), 1);
     paused.store(true, Ordering::Relaxed);
-    router.broke(id, true);
-    worker.check_closed();
+    let why = "a test broke it".to_owned();
+    worker.check_closed(vec![(
+        id,
+        Broke {
+            why,
+            by_source: true,
+        },
+    )]);
     paused.store(false, Ordering::Relaxed);
     worker.check_paused();
     assert_eq!(started(), 1, "started over");
@@ -980,4 +1202,48 @@ fn a_scale_refused_in_place_is_kept_and_not_asked_again() {
     assert_eq!(asked, 1, "{calls:?}");
     let made = calls.iter().filter(|c| c.starts_with("make")).count();
     assert_eq!(made, 1, "{calls:?}");
+}
+
+/// What the owner of a worker's thread (number 7) hears within 5 s: whether it
+/// panicked. Panics on any other event, or none.
+fn desk_gone(told: &std::sync::mpsc::Receiver<Event>) -> bool {
+    match told.recv_timeout(Duration::from_secs(5)) {
+        Ok(Event::Desk(7, Done::Gone { panicked })) => panicked,
+        Ok(_) => panic!("another event"),
+        Err(e) => panic!("the owner was not told: {e}"),
+    }
+}
+
+/// The thread is gone with its sink: nothing more comes.
+fn nothing_more(told: &std::sync::mpsc::Receiver<Event>) {
+    assert_eq!(
+        told.recv_timeout(Duration::from_secs(5)).err(),
+        Some(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
+}
+
+/// A worker whose thread panics is gone, so the next one may start and quitting does
+/// not wait for it, and tells the control loop that it panicked, once.
+#[test]
+fn a_worker_that_panics_is_gone_and_says_so() {
+    let (events, told) = crate::events::channel();
+    let gone: Gone = Arc::default();
+    desk_thread(Arc::clone(&gone), events, 7, || {
+        panic!("a bug in the worker")
+    })
+    .unwrap();
+    assert!(desk_gone(&told), "it panicked");
+    assert!(*gone.0.lock().unwrap(), "the next worker may start");
+    nothing_more(&told);
+}
+
+/// A worker that ends is gone and says so once, not as a panic.
+#[test]
+fn a_worker_that_ends_says_so_once() {
+    let (events, told) = crate::events::channel();
+    let gone: Gone = Arc::default();
+    desk_thread(Arc::clone(&gone), events, 7, || {}).unwrap();
+    assert!(!desk_gone(&told), "it ended");
+    assert!(*gone.0.lock().unwrap());
+    nothing_more(&told);
 }

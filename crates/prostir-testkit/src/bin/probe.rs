@@ -2,11 +2,15 @@
 //! stream stats, and dumps each monitor's elementary stream into
 //! `<dir>/monitor-N.{h264,h265}` and the sound into `<dir>/audio.raw`.
 //!
-//! Usage: prostir-probe [HOST:PORT] [SECONDS] [DIR]
+//! Usage: `prostir-probe [HOST:PORT] [SECONDS] [DIR]`
 //!
 //! `PROBE_SEND=detach|here:N|shot:N|close:N|find|mouse:N` sends one request after
 //! two seconds. `PROBE_CURSOR=1` (a headset trusted already) says it draws the pointer
 //! itself, as the Quest app does: the pictures leave it out.
+
+// No `unwrap` or `expect`, and `Arc::clone(&x)` for reference-counted clones, as in the
+// library (`clippy.toml` lets tests off).
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::clone_on_ref_ptr)]
 
 use std::collections::HashMap;
 use std::io::{BufWriter, Write};

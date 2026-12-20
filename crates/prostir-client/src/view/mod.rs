@@ -6,6 +6,8 @@
 
 pub mod fx;
 
+use std::sync::Arc;
+
 use crate::app::Model;
 use crate::caps::Offer;
 use crate::ids::DisplayKey;
@@ -175,6 +177,7 @@ pub fn build(m: &Model) -> UiState {
         panorama_available: caps.offers(Offer::Panorama),
         custom_available: headset.custom_panorama,
         curve_available: world.curve_supported(),
+        curve_own: world.has_own_bends(),
         keyboard_available: caps.offers(Offer::KeyboardWindow),
         keyboard_tracking: caps.keyboard_tracking,
         keyboard_follows: m.keyboard_follows(),
@@ -205,15 +208,15 @@ pub fn build(m: &Model) -> UiState {
             .map(|(i, _)| i),
         paired: session.paired().iter().map(|p| p.name.clone()).collect(),
         battery: headset.battery,
-        clock: m.clock().clock.clone(),
-        date: m.clock().date.clone(),
+        clock: Arc::clone(&m.clock().clock),
+        date: Arc::clone(&m.clock().date),
         confirm_forget: menu
             .confirm_forget
             .filter(|(_, at)| shown_for(*at, crate::app::CONFIRM_FOR))
             .map(|(i, _)| i),
         tab: menu.tab,
         texts: m.texts().clone(),
-        languages: m.lang().known().clone(),
+        languages: Arc::clone(m.lang().known()),
         language_page: menu.language_page,
         intro: !m.settings().intro_seen,
         update: search.update.clone(),

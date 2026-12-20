@@ -1,6 +1,9 @@
 use super::*;
 use std::io::Write;
 use std::net::TcpListener;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::mpsc::RecvTimeoutError;
 
 use prostir_proto::handshake::Answer;
 use prostir_proto::link::tcp::Plain;
@@ -16,7 +19,7 @@ struct Headset {
 
 impl Headset {
     fn connect(stream: TcpStream, id: Identity) -> Self {
-        let link = NoiseTcp::connect(stream, &id, Arc::new(Plain)).unwrap();
+        let link = NoiseTcp::connect(stream, &id, Arc::new(Plain), |_| true).unwrap();
         Self {
             link,
             packets: HostMsg::assembler(),
@@ -26,7 +29,14 @@ impl Headset {
 
     fn send(&mut self, msg: ClientMsg) {
         let msg = msg.encode().unwrap();
-        packet::send_whole(&mut *self.link.sender, lane::CONTROL, msg, FRAGMENT).unwrap();
+        packet::send_whole(
+            &mut *self.link.sender,
+            lane::CONTROL,
+            Class::Reliable,
+            msg,
+            FRAGMENT,
+        )
+        .unwrap();
     }
 
     fn recv(&mut self) -> io::Result<HostMsg> {
@@ -83,7 +93,7 @@ fn headset(mut h: Headset, code: &str) -> bool {
     h.send(ClientMsg::PairConfirm {
         tag: confirmation(&key, "headset", &peer, &h.id.public),
     });
-    let HostMsg::PairResult { tag } = h.recv().unwrap() else {
+    let HostMsg::PairResult { tag, .. } = h.recv().unwrap() else {
         panic!("expected PairResult")
     };
     tag.is_some_and(|tag| tags_match(&tag, &confirmation(&key, "pc", &peer, &h.id.public)))
@@ -91,7 +101,7 @@ fn headset(mut h: Headset, code: &str) -> bool {
 
 fn identity(name: &str) -> Identity {
     let dir = std::env::temp_dir().join(format!("prostir-{name}-{}", std::process::id()));
-    let id = Identity::load_or_create(&dir.join("key")).unwrap();
+    let id = prostir_files::identity(&dir.join("key")).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
     id
 }
@@ -131,122 +141,135 @@ fn different_code_pairs_neither() {
     assert_eq!(run("123456", "654321"), (false, false));
 }
 
-/// A PC in a test: its keys in a directory of its own.
+/// A PC in a test: its keys in a directory of its own, the headsets it trusts as its
+/// store would say, and a control loop of its own that serves its pairing desk (the
+/// test looks at the desk too).
 struct TestPc {
     dir: PathBuf,
     security: Security,
+    deadlines: Deadlines,
+    events: EventSink,
+    desk: Arc<Mutex<PairingDesk>>,
+    /// The keys of the headsets that paired, as the control loop was told.
+    paired: Arc<Mutex<Vec<[u8; 32]>>>,
+    serving: Option<std::thread::JoinHandle<()>>,
 }
 
 impl TestPc {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("prostir-{name}-p-{}", std::process::id()));
+        let view = crate::store::TrustView::of(&crate::store::Peers::default(), [5; 32]);
         let security = Security {
-            identity: Identity::load_or_create(&dir.join("key")).unwrap(),
-            trusted: Mutex::new(TrustStore::load(&dir.join("trusted"))),
-            find: Mutex::new(FindSecrets {
-                current: [5; 32],
-                ..FindSecrets::default()
-            }),
-            find_file: find_secret_file(&dir),
+            identity: Arc::new(prostir_files::identity(&dir.join("key")).unwrap()),
+            trust: Arc::new(crate::store::Trust::new(view)),
         };
-        Self { dir, security }
+        let (events, told) = crate::events::channel();
+        // The pairing window open, as "Pair a new headset" opens it.
+        let mut desk = PairingDesk::new(events.clone());
+        desk.pairing_opened();
+        let desk = Arc::new(Mutex::new(desk));
+        let paired = Arc::new(Mutex::new(Vec::new()));
+        let serving = {
+            let (desk, paired) = (Arc::clone(&desk), Arc::clone(&paired));
+            std::thread::spawn(move || serve(&told, &desk, &paired))
+        };
+        Self {
+            dir,
+            security,
+            deadlines: Deadlines::start(events.clone()).unwrap(),
+            events,
+            desk,
+            paired,
+            serving: Some(serving),
+        }
+    }
+
+    /// Waits up to 5 s until `done` says so of the desk (the control loop took what
+    /// was sent to it).
+    fn settle(&self, what: &str, done: impl Fn(&PairingDesk) -> bool) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while !done(&self.desk.lock().unwrap()) {
+            assert!(Instant::now() < until, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Trusts the headset with key `key`, as the store does once it paired.
+    fn trust(&self, key: [u8; 32]) {
+        let mut peers = crate::store::Peers::default();
+        peers.pair(key, "test headset");
+        let view = crate::store::TrustView::of(&peers, [5; 32]);
+        self.security.trust.replace(view);
+    }
+
+    /// The headset's key file `connect` loads (and removes once it is done).
+    fn headset_key(&self) -> PathBuf {
+        let name = self
+            .dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .replace("-p-", "-h-");
+        std::env::temp_dir().join(name).join("key")
+    }
+
+    /// The keys of the headsets that paired, as the control loop was told.
+    fn paired(&self) -> Vec<[u8; 32]> {
+        self.paired.lock().unwrap().clone()
+    }
+
+    /// Waits up to 5 s until the control loop was told of `n` headsets that paired (it
+    /// takes the end of an attempt a moment after the connection is through).
+    fn wait_paired(&self, n: usize) {
+        let until = Instant::now() + Duration::from_secs(5);
+        while self.paired().len() < n {
+            assert!(Instant::now() < until, "the control loop was not told");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
-/// The find secret is made once and kept; a file that does not read is an error,
-/// not a new secret; a new one replaces it in the file and in memory.
-#[test]
-fn the_find_secret_is_kept_and_made_anew_on_purpose_only() {
-    let pc = TestPc::new("find-secret");
-    let path = find_secret_file(&pc.dir);
-    let first = load_find_secret(&path).unwrap();
-    assert_eq!(load_find_secret(&path).unwrap(), first, "kept");
-    let security = Security {
-        identity: Identity::load_or_create(&pc.dir.join("key")).unwrap(),
-        trusted: Mutex::new(TrustStore::load(&pc.dir.join("trusted"))),
-        find: Mutex::new(load_find_secrets(&path).unwrap()),
-        find_file: path.clone(),
-    };
-    let second = security.new_find_secret(&[], |_| false);
-    assert_ne!(second, first);
-    assert_eq!(security.find_secret(), second);
-    assert_eq!(load_find_secret(&path).unwrap(), second, "written");
-    std::fs::write(&path, "not hex\n").unwrap();
-    assert!(load_find_secret(&path).is_err(), "not replaced silently");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "not hex\n");
-}
-
-/// Forgetting a headset makes a new secret; the old one stays valid for each trusted
-/// headset that was not in a session then, until it gets the new one or is forgotten
-/// too, and that is kept across a restart (in a file of its own, so `find_secret`
-/// reads as before).
-#[test]
-fn an_old_find_secret_stays_valid_for_headsets_that_were_off() {
-    let pc = TestPc::new("find-owed");
-    let path = find_secret_file(&pc.dir);
-    let (on, off, other_off, gone) = ([1; 32], [2; 32], [3; 32], [4; 32]);
-    let first = load_find_secret(&path).unwrap();
-    let security = Security {
-        identity: Identity::load_or_create(&pc.dir.join("key")).unwrap(),
-        trusted: Mutex::new(TrustStore::load(&pc.dir.join("trusted"))),
-        find: Mutex::new(load_find_secrets(&path).unwrap()),
-        find_file: path.clone(),
-    };
-    for key in [on, off, other_off] {
-        security.trusted.lock().unwrap().add(key, "h").unwrap();
+/// The test PC's control loop, as far as pairing goes: what the connections ask of the
+/// desk, until `Event::Quit`.
+fn serve(told: &Receiver<Event>, desk: &Mutex<PairingDesk>, paired: &Mutex<Vec<[u8; 32]>>) {
+    loop {
+        let due = desk.lock().unwrap().due();
+        let event = match due {
+            None => told.recv().ok(),
+            Some(at) => match told.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(event) => Some(event),
+                Err(RecvTimeoutError::Timeout) => {
+                    desk.lock().unwrap().expire(Instant::now());
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => None,
+            },
+        };
+        let now = Instant::now();
+        let mut desk = desk.lock().unwrap();
+        match event {
+            Some(Event::PairTurn { ask, reply }) => desk.ask(ask, reply, now),
+            Some(Event::PairEnded { ticket, outcome }) => {
+                if let Outcome::Paired { key, .. } = &outcome {
+                    paired.lock().unwrap().push(*key);
+                }
+                let _ = desk.ended(ticket, &outcome, now);
+            }
+            Some(Event::TurnedAway { app, reply }) => {
+                let _ = reply.try_send(desk.turned_away(&app, now));
+            }
+            Some(Event::Quit) | None => return,
+            Some(_) => {}
+        }
     }
-    // `gone` was forgotten (no longer trusted); `on` is in a session.
-    let second = security.new_find_secret(&[gone], |k| *k == on);
-    let valid = security.find_secrets();
-    assert_eq!(valid.current, second);
-    assert_eq!(
-        valid.stale(),
-        [first],
-        "still valid for the headsets that were off"
-    );
-    let kept = load_find_secrets(&path).unwrap();
-    assert_eq!(kept.current, second);
-    assert_eq!(
-        kept.owed.keys().copied().collect::<Vec<_>>(),
-        [off, other_off]
-    );
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap().trim().len(),
-        64,
-        "find_secret holds the current one alone"
-    );
-    // Forgetting another while `off` is still away: `off` keeps the first one valid,
-    // `other_off` (forgotten now) does not.
-    security.trusted.lock().unwrap().remove(&other_off).unwrap();
-    let third = security.new_find_secret(&[other_off], |k| *k == on);
-    let kept = load_find_secrets(&path).unwrap();
-    assert_eq!(kept.current, third);
-    assert_eq!(kept.owed.get(&off).map(|(s, _)| *s), Some(first));
-    assert!(!kept.owed.contains_key(&other_off));
-    assert_eq!(security.find_secrets().stale(), [first]);
-    // Should more old secrets be owed than are kept, the newest are.
-    let mut many = FindSecrets {
-        current: [0; 32],
-        ..FindSecrets::default()
-    };
-    for i in 1..=6u8 {
-        many.renew([i; 32], [[i; 32]]);
-    }
-    let newest = many.valid();
-    assert_eq!(newest.current, [6; 32]);
-    assert_eq!(
-        newest.stale(),
-        [[5; 32], [4; 32], [3; 32], [2; 32]],
-        "the newest four"
-    );
-    // `off` connects and gets the current one: no old secret is valid any more.
-    security.gave_find_secret(&off);
-    assert!(security.find_secrets().stale().is_empty());
-    assert!(!owed_file(&path).exists(), "nothing owed, no file");
 }
 
 impl Drop for TestPc {
     fn drop(&mut self) {
+        self.events.send(Event::Quit);
+        if let Some(serving) = self.serving.take() {
+            let _ = serving.join();
+        }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -276,7 +299,7 @@ fn connect_as<T: Send + 'static>(
     let h = std::thread::spawn(move || {
         let stream = TcpStream::connect(addr).unwrap();
         let dir = std::env::temp_dir().join(name);
-        let id = Identity::load_or_create(&dir.join("key")).unwrap();
+        let id = prostir_files::identity(&dir.join("key")).unwrap();
         let mut h = match classic {
             Some(old) => Headset {
                 link: old.connect(stream).unwrap(),
@@ -292,7 +315,7 @@ fn connect_as<T: Send + 'static>(
     let (s, _) = l.accept().unwrap();
     // The headset reads until the PC hangs up.
     // A snapshot, as the session would send it, then the PC hangs up.
-    let accepted = accept(s, &pc.security, None).map(|(mut conn, _)| {
+    let accepted = accept(s, &pc.security, &pc.deadlines, &pc.events).map(|(mut conn, _)| {
         let _ = conn.send(HostMsg::Snapshot { parts: Vec::new() });
         conn.link.closer.close();
     });
@@ -355,6 +378,28 @@ fn a_hang_up_before_the_hello_is_told_apart() {
     let (refused, ()) = connect(&pc, |h| h.link.closer.close());
     let e = refused.unwrap_err();
     assert!(e.is::<HungUpBeforeHello>(), "{e:#}");
+}
+
+/// A headset that closes the link after the PC's handshake message, before its key
+/// (it neither trusts this PC nor pairs with it), is told apart too, and logged at
+/// debug, not as a warning: a searching headset does so every few seconds.
+#[test]
+fn a_hang_up_before_the_headsets_key_is_told_apart() {
+    let pc = TestPc::new("no-key");
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let h = std::thread::spawn(move || {
+        let id = identity("no-key-h");
+        let stream = TcpStream::connect(addr).unwrap();
+        NoiseTcp::connect(stream, &id, Arc::new(Plain), |_| false).is_err()
+    });
+    let (s, _) = l.accept().unwrap();
+    let e = accept(s, &pc.security, &pc.deadlines, &pc.events)
+        .err()
+        .expect("no session without the headset's key");
+    assert!(h.join().unwrap());
+    assert!(hung_up_before_key(&e), "{e:#}");
+    assert!(crate::listen::quiet(&e), "{e:#}");
 }
 
 /// A development build of another revision speaks the same protocol version but
@@ -445,7 +490,7 @@ fn a_protocol_1_pairing_request_is_told_to_update() {
     });
     assert!(refused.is_err(), "no pairing and no session");
     assert_told_to_update(&msgs);
-    assert!(pc.security.trusted.lock().unwrap().is_empty());
+    assert!(pc.paired().is_empty());
 }
 
 /// A 0.1 headset (the classic handshake) says hello in protocol 1 and is told to
@@ -479,7 +524,7 @@ fn a_classic_headset_asking_to_pair_is_told_to_update() {
     });
     assert!(refused.is_err(), "no pairing and no session");
     assert_told_to_update(&msgs);
-    assert!(pc.security.trusted.lock().unwrap().is_empty());
+    assert!(pc.paired().is_empty());
 }
 
 /// A headset of the classic handshake gets no further than being told to update even
@@ -489,12 +534,7 @@ fn a_classic_headset_asking_to_pair_is_told_to_update() {
 fn a_trusted_classic_headset_with_this_hello_is_still_only_told_to_update() {
     let pc = TestPc::new("classic-trusted");
     let old = ClassicHeadset::new();
-    pc.security
-        .trusted
-        .lock()
-        .unwrap()
-        .add(old.public, "an old headset")
-        .unwrap();
+    pc.trust(old.public);
     let (refused, msgs) = connect_as(&pc, Some(old), |h| {
         let mut bytes = Vec::new();
         ClientMsg::Hello {
@@ -515,29 +555,7 @@ fn a_trusted_classic_headset_with_this_hello_is_still_only_told_to_update() {
     let e = refused.unwrap_err();
     assert!(!e.is::<HungUpBeforeHello>(), "{e:#}");
     assert_told_to_update(&msgs);
-    assert_eq!(pc.security.trusted.lock().unwrap().len(), 1);
-}
-
-/// The tests that show a code in the tray, one at a time (the tray's code is one).
-static TRAY_TESTS: Mutex<()> = Mutex::new(());
-
-/// A connection that ends leaves the tray's code alone unless it showed it: one
-/// trusted headset connecting does not hide the code another is pairing with.
-#[test]
-fn only_the_connection_that_showed_the_code_hides_it() {
-    let _tray = TRAY_TESTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let pairing = TrayCode::new(None);
-    pairing.show("123 456".into());
-    drop(TrayCode::new(None));
-    assert!(pairing.shows(), "another connection's end hid the code");
-    let later = TrayCode::new(None);
-    later.show("654 321".into());
-    drop(pairing);
-    assert!(later.shows(), "an earlier connection hid the newer code");
-    drop(later);
-    assert_eq!(code_shown(), None);
+    assert!(pc.paired().is_empty());
 }
 
 #[test]
@@ -548,36 +566,6 @@ fn a_peer_version_is_short_and_plain() {
         "1.031mfakelogline"
     );
     assert_eq!(peer_version(&"9".repeat(60_000)).len(), 24);
-}
-
-/// Three wrong codes are free; after that every attempt waits longer, up to 15 min.
-#[test]
-fn wrong_codes_slow_pairing_down() {
-    let mut l = Limiter {
-        failures: 0,
-        not_before: None,
-        warned: true, // no notification from tests
-    };
-    for _ in 0..FREE_FAILURES {
-        l.begin();
-        let _ = l.failed();
-        assert!(l.wait().is_none());
-    }
-    // Counted from its start: the pause holds while it runs.
-    l.begin();
-    let first = l.wait().expect("a pause after the free ones");
-    assert!(first > Duration::from_secs(25) && first <= Duration::from_secs(30));
-    // Its end does not count it again.
-    let _ = l.failed();
-    assert!(l.wait().unwrap() <= Duration::from_secs(30));
-    l.begin();
-    assert!(l.wait().unwrap() > first);
-    for _ in 0..20 {
-        l.begin();
-    }
-    assert!(l.wait().unwrap() <= Duration::from_secs(900));
-    l.succeeded();
-    assert!(l.wait().is_none());
 }
 
 /// A peer that trickles its Noise handshake (a long length, then a byte now and
@@ -598,7 +586,13 @@ fn a_trickling_peer_is_cut_off_in_time() {
     });
     let (s, _) = l.accept().unwrap();
     let start = Instant::now();
-    let refused = accept_within(s, &pc.security, None, Duration::from_millis(500));
+    let refused = accept_within(
+        s,
+        &pc.security,
+        &pc.deadlines,
+        &pc.events,
+        Duration::from_millis(500),
+    );
     assert!(refused.is_err(), "no session");
     assert!(
         start.elapsed() < Duration::from_secs(3),
@@ -620,15 +614,10 @@ fn nothing_before_open() {
         .unwrap()
         .to_string_lossy()
         .replace("-p-", "-h-");
-    let key = Identity::load_or_create(&std::env::temp_dir().join(name).join("key"))
+    let key = prostir_files::identity(&std::env::temp_dir().join(name).join("key"))
         .unwrap()
         .public;
-    pc.security
-        .trusted
-        .lock()
-        .unwrap()
-        .add(key, "test headset")
-        .unwrap();
+    pc.trust(key);
     let (refused, after) = connect(&pc, |h| {
         assert!(matches!(h.hello(PROTOCOL_VERSION), Answer::Welcome { .. }));
         h.send(ClientMsg::request(
@@ -651,13 +640,11 @@ fn nothing_before_open() {
 /// free for the next headset.
 #[test]
 fn a_headset_that_hangs_up_ends_the_wait_for_its_code() {
-    let _tray = TRAY_TESTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let pc = TestPc::new("hangup");
-    window_types_codes(true);
+    assert!(!pc.desk.lock().unwrap().window(true));
     let started = Instant::now();
-    let (accepted, ()) = connect(&pc, |h| {
+    let desk = Arc::clone(&pc.desk);
+    let (accepted, ()) = connect(&pc, move |h| {
         assert!(matches!(h.hello(PROTOCOL_VERSION), Answer::Welcome { .. }));
         h.send(ClientMsg::Open { parts: Vec::new() });
         assert_eq!(h.recv().unwrap(), HostMsg::PairingRequired);
@@ -668,7 +655,7 @@ fn a_headset_that_hangs_up_ends_the_wait_for_its_code() {
         let (_, msg) = Pairing::start("123456");
         h.send(ClientMsg::PairMsg { msg });
         let until = Instant::now() + Duration::from_secs(5);
-        while code_for().is_none() {
+        while desk.lock().unwrap().code_for().is_none() {
             assert!(
                 Instant::now() < until,
                 "the window shows no headset waiting"
@@ -677,7 +664,6 @@ fn a_headset_that_hangs_up_ends_the_wait_for_its_code() {
         }
         h.link.closer.close();
     });
-    window_types_codes(false);
     let err = format!("{:#}", accepted.unwrap_err());
     assert!(err.contains("hung up"), "{err}");
     assert!(
@@ -685,106 +671,17 @@ fn a_headset_that_hangs_up_ends_the_wait_for_its_code() {
         "{:?}",
         started.elapsed()
     );
-    assert_eq!(code_for(), None);
-    assert!(PAIRING.try_lock().is_ok(), "the pairing is free");
-}
-
-/// Headsets that wait for the pairing while another attempt runs do not slip past the
-/// pause the attempts set: after it, the first of them gets its turn (counted), and
-/// the next is told to wait.
-#[test]
-fn headsets_queued_for_the_pairing_wait_out_the_pause() {
-    let _tray = TRAY_TESTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let fresh = |failures| Limiter {
-        failures,
-        not_before: None,
-        warned: true, // no notification from tests
-    };
-    *LIMITER.lock().unwrap() = fresh(FREE_FAILURES - 1);
-    let first = take_turn().ok().expect("the first headset's turn");
-    LIMITER.lock().unwrap().begin();
-    let queued: Vec<_> = (0..2)
-        .map(|_| {
-            std::thread::spawn(|| match take_turn() {
-                Ok(turn) => {
-                    LIMITER.lock().unwrap().begin();
-                    std::thread::sleep(Duration::from_millis(100));
-                    let _ = LIMITER.lock().unwrap().failed();
-                    drop(turn);
-                    "paired"
-                }
-                Err(NoTurn::Busy) => "busy",
-                Err(NoTurn::Paused(_)) => "paused",
-            })
-        })
-        .collect();
-    std::thread::sleep(Duration::from_millis(200));
-    let _ = LIMITER.lock().unwrap().failed();
-    drop(first);
-    let mut got: Vec<&str> = queued.into_iter().map(|t| t.join().unwrap()).collect();
-    got.sort_unstable();
-    *LIMITER.lock().unwrap() = fresh(0);
-    assert_eq!(got, ["paired", "paused"]);
-}
-
-/// An attempt that showed nothing (no dialog on the PC) after the free ones warns
-/// nobody; the first attempt that fails after them does, once.
-#[test]
-fn only_a_failed_attempt_warns_of_the_pause() {
-    let mut l = Limiter {
-        failures: FREE_FAILURES,
-        not_before: None,
-        warned: false,
-    };
-    l.begin();
-    l.not_attempted();
-    assert!(!l.warned, "nothing was shown");
-    assert!(l.wait().is_none());
-    l.begin();
-    assert!(l.failed(), "the first pause is told");
-    l.begin();
-    assert!(!l.failed(), "once");
-}
-
-/// A code of the PC is good while it is shown, and for its lifetime after it was made
-/// (a notification with it may stay on the screen after the connection that showed it
-/// ended), until it is used.
-#[test]
-fn a_code_of_the_pc_is_good_for_a_while() {
-    let _tray = TRAY_TESTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (code, shown) = (
-        PC_CODE.lock().unwrap().take(),
-        CODE_SHOWN_BY.lock().unwrap().take(),
-    );
-    assert!(!code_alive(), "no code");
-    *PC_CODE.lock().unwrap() = Some(("482913".to_owned(), Instant::now()));
-    assert!(code_alive(), "just made, nothing shows it");
-    if let Some(old) = Instant::now().checked_sub(CODE_LIFETIME + Duration::from_secs(1)) {
-        *PC_CODE.lock().unwrap() = Some(("482913".to_owned(), old));
-        assert!(!code_alive(), "its time is over");
-        *CODE_SHOWN_BY.lock().unwrap() = Some((1, "482 913".to_owned()));
-        assert!(code_alive(), "the tray still shows it");
-        *CODE_SHOWN_BY.lock().unwrap() = None;
-    }
-    *PC_CODE.lock().unwrap() = None;
-    assert!(!code_alive(), "used");
-    *PC_CODE.lock().unwrap() = code;
-    *CODE_SHOWN_BY.lock().unwrap() = shown;
+    pc.settle("the attempt ended", |d| !d.busy());
+    assert_eq!(pc.desk.lock().unwrap().code_for(), None);
 }
 
 /// "Code on the PC": the headset asks first, the PC makes and shows its code, the
 /// user types it in the headset, and the headset is trusted afterwards.
 #[test]
 fn code_shown_on_the_pc_pairs() {
-    let _tray = TRAY_TESTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let pc = TestPc::new("pcc");
-    let (accepted, (ok, opened)) = connect(&pc, |h| {
+    let desk = Arc::clone(&pc.desk);
+    let (accepted, (ok, opened, key)) = connect(&pc, move |h| {
         assert!(matches!(h.hello(PROTOCOL_VERSION), Answer::Welcome { .. }));
         h.send(ClientMsg::Open { parts: Vec::new() });
         assert_eq!(h.recv().unwrap(), HostMsg::PairingRequired);
@@ -796,7 +693,7 @@ fn code_shown_on_the_pc_pairs() {
             panic!("expected PairMsg")
         };
         // What the user reads in the tray and types in the headset.
-        let code = PC_CODE.lock().unwrap().clone().unwrap().0;
+        let code = desk.lock().unwrap().code_shown().unwrap().replace(' ', "");
         let (p, msg) = Pairing::start(&code);
         h.send(ClientMsg::PairMsg { msg });
         let key = p.finish(&theirs).unwrap();
@@ -804,14 +701,400 @@ fn code_shown_on_the_pc_pairs() {
         h.send(ClientMsg::PairConfirm {
             tag: confirmation(&key, "headset", &peer, &h.id.public),
         });
-        let HostMsg::PairResult { tag } = h.recv().unwrap() else {
+        let HostMsg::PairResult { tag, .. } = h.recv().unwrap() else {
+            panic!("expected PairResult")
+        };
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        (tag.is_some(), h.recv().unwrap(), h.id.to_text())
+    });
+    assert!(ok, "the codes must match");
+    assert_eq!(opened, HostMsg::Snapshot { parts: Vec::new() });
+    assert!(accepted.is_ok());
+    // The same headset connects again before the control loop took the pairing in
+    // (here it never does): trusted all the same, no pairing asked for.
+    let file = pc.headset_key();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, key).unwrap();
+    let (again, opened) = connect(&pc, |h| {
+        assert!(matches!(h.hello(PROTOCOL_VERSION), Answer::Welcome { .. }));
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        h.recv().unwrap()
+    });
+    assert_eq!(opened, HostMsg::Snapshot { parts: Vec::new() });
+    assert!(again.is_ok());
+    pc.wait_paired(1);
+    assert_eq!(pc.paired().len(), 1, "the control loop is told");
+    assert_eq!(pc.desk.lock().unwrap().code_shown(), None, "used");
+}
+
+/// A headset forgotten while its connection is being set up is not trusted by it any
+/// more: its `Open` gets `PairingRequired`, the view being the store's latest.
+#[test]
+fn a_forget_reaches_a_connection_being_set_up() {
+    let pc = TestPc::new("forgot-meanwhile");
+    let file = pc.headset_key();
+    let key = prostir_files::identity(&file).unwrap().public;
+    pc.trust(key);
+    let trust = Arc::clone(&pc.security.trust);
+    let (refused, answer) = connect(&pc, move |h| {
+        assert!(matches!(h.hello(PROTOCOL_VERSION), Answer::Welcome { .. }));
+        trust.replace(crate::store::TrustView::of(
+            &crate::store::Peers::default(),
+            [5; 32],
+        ));
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        h.recv()
+    });
+    assert_eq!(answer.unwrap(), HostMsg::PairingRequired);
+    assert!(refused.is_err(), "no session");
+}
+
+/// Says hello, opens the session and hears that pairing is needed, as a headset that
+/// does not know the PC does.
+fn hello_unknown(h: &mut Headset) {
+    assert!(matches!(h.hello(PROTOCOL_VERSION), Answer::Welcome { .. }));
+    h.send(ClientMsg::Open { parts: Vec::new() });
+    assert_eq!(h.recv().unwrap(), HostMsg::PairingRequired);
+}
+
+/// The headset asks for the code the PC shows and types the one `typed` gives: whether
+/// the codes matched, or the PC's words when it refused to pair.
+fn try_code(h: &mut Headset, typed: impl FnOnce() -> String) -> Result<bool, String> {
+    h.send(ClientMsg::PairBegin {
+        headset_shows: false,
+        name: "test headset".into(),
+    });
+    let theirs = match h.recv().unwrap() {
+        HostMsg::PairMsg { msg } => msg,
+        HostMsg::Error { text } => {
+            assert!(matches!(
+                h.recv().unwrap(),
+                HostMsg::PairResult { tag: None, .. }
+            ));
+            return Err(text);
+        }
+        other => panic!("unexpected {other:?}"),
+    };
+    let (p, msg) = Pairing::start(&typed());
+    h.send(ClientMsg::PairMsg { msg });
+    let key = p.finish(&theirs).unwrap();
+    let peer = h.link.peer.clone();
+    h.send(ClientMsg::PairConfirm {
+        tag: confirmation(&key, "headset", &peer, &h.id.public),
+    });
+    let HostMsg::PairResult { tag, .. } = h.recv().unwrap() else {
+        panic!("expected PairResult")
+    };
+    Ok(tag.is_some())
+}
+
+/// A code that is not the PC's (one in a million is).
+fn wrong() -> String {
+    "000000".into()
+}
+
+/// Two PCs in one process, each with its own pairing: while another headset pairs with
+/// the first, a headset is told so there, and one pairs with the second meanwhile,
+/// with the code the second shows.
+#[test]
+fn two_pcs_pair_apart() {
+    let first = TestPc::new("two-first");
+    let second = TestPc::new("two-second");
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    let other = Ask {
+        headset_shows: true,
+        name: "other headset".into(),
+        typed_to: None,
+        key: [0; 32],
+        from: std::net::Ipv4Addr::LOCALHOST.into(),
+        stop: Closer::new(|| {}),
+    };
+    first.desk.lock().unwrap().ask(other, reply, Instant::now());
+    let Ok(Turn::Go(_other)) = answer.try_recv() else {
+        panic!("the other headset's turn")
+    };
+    let (refused, said) = connect(&first, |h| {
+        hello_unknown(h);
+        try_code(h, wrong)
+    });
+    assert!(said.is_err(), "another headset pairs with the first PC");
+    assert!(refused.is_err());
+
+    let desk = Arc::clone(&second.desk);
+    let (accepted, paired) = connect(&second, move |h| {
+        hello_unknown(h);
+        let paired = try_code(h, || {
+            desk.lock().unwrap().code_shown().unwrap().replace(' ', "")
+        });
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        let _ = h.recv();
+        paired
+    });
+    assert_eq!(paired, Ok(true));
+    assert!(accepted.is_ok());
+    second.wait_paired(1);
+    assert_eq!(second.paired().len(), 1);
+    assert!(first.paired().is_empty());
+    assert!(
+        first.desk.lock().unwrap().busy(),
+        "the other headset pairs still"
+    );
+}
+
+/// A headset that shows its code is told that another headset pairs: the PC skips
+/// its half of the exchange, should it come right after its request, and only that.
+/// A message the PC knows in its place is handled as ever: the headset that sends
+/// `Open` there hears that it has to pair, and its half sent later is no stale one.
+#[test]
+fn after_a_refusal_only_a_stale_half_is_skipped() {
+    let pc = TestPc::new("stale-half");
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    let other = Ask {
+        headset_shows: true,
+        name: "other headset".into(),
+        typed_to: None,
+        key: [0; 32],
+        from: std::net::Ipv4Addr::LOCALHOST.into(),
+        stop: Closer::new(|| {}),
+    };
+    pc.desk.lock().unwrap().ask(other, reply, Instant::now());
+    let Ok(Turn::Go(_other)) = answer.try_recv() else {
+        panic!("the other headset's turn")
+    };
+    let refused = |h: &mut Headset| {
+        let HostMsg::Error { .. } = h.recv().unwrap() else {
+            panic!("expected the PC's words")
+        };
+        assert!(matches!(
+            h.recv().unwrap(),
+            HostMsg::PairResult { tag: None, .. }
+        ));
+    };
+    let begin = ClientMsg::PairBegin {
+        headset_shows: true,
+        name: "test headset".into(),
+    };
+    let (closed, said) = connect(&pc, move |h| {
+        hello_unknown(h);
+        // Its half right after the request: skipped.
+        h.send(begin.clone());
+        h.send(ClientMsg::PairMsg {
+            msg: Pairing::start("123456").1,
+        });
+        refused(h);
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        let first = h.recv().map_err(|e| e.kind());
+        // No half after the request: the next message counts.
+        h.send(begin);
+        refused(h);
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        let second = h.recv().map_err(|e| e.kind());
+        // A half that is not the stale one ends the connection, as before.
+        h.send(ClientMsg::PairMsg {
+            msg: Pairing::start("123456").1,
+        });
+        (first, second, h.recv().map_err(|e| e.kind()))
+    });
+    assert_eq!(said.0, Ok(HostMsg::PairingRequired), "after a stale half");
+    assert_eq!(said.1, Ok(HostMsg::PairingRequired), "without one");
+    assert!(said.2.is_err(), "{:?}", said.2);
+    let err = closed.unwrap_err().to_string();
+    assert!(err.contains("unexpected message"), "{err}");
+}
+
+/// Outside the pairing window a headset that asks to pair is told at once that
+/// pairing is closed, in words and as the reason, also while another headset pairs:
+/// no dialog, no wait for the turn, no wrong code counted. Its connection stays for
+/// what comes next (its half sent with the request skipped).
+#[test]
+fn outside_the_window_pairing_is_refused_at_once() {
+    let pc = TestPc::new("closed");
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    let other = Ask {
+        headset_shows: false,
+        name: "other headset".into(),
+        typed_to: None,
+        key: [0; 32],
+        from: std::net::Ipv4Addr::LOCALHOST.into(),
+        stop: Closer::new(|| {}),
+    };
+    pc.desk.lock().unwrap().ask(other, reply, Instant::now());
+    let Ok(Turn::Go(other)) = answer.try_recv() else {
+        panic!("the other headset's turn")
+    };
+    pc.desk.lock().unwrap().pairing_closed();
+    let (_, (said, took)) = connect(&pc, |h| {
+        hello_unknown(h);
+        let mut said = Vec::new();
+        let asked = Instant::now();
+        for shows in [true, false] {
+            h.send(ClientMsg::PairBegin {
+                headset_shows: shows,
+                name: "test headset".into(),
+            });
+            if shows {
+                h.send(ClientMsg::PairMsg {
+                    msg: Pairing::start("123456").1,
+                });
+            }
+            let HostMsg::Error { text } = h.recv().unwrap() else {
+                panic!("expected the PC's words")
+            };
+            let HostMsg::PairResult { tag: None, reason } = h.recv().unwrap() else {
+                panic!("expected PairResult without a tag")
+            };
+            said.push((text, PairRefusal::from_code(reason)));
+        }
+        let took = asked.elapsed();
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        assert_eq!(h.recv().unwrap(), HostMsg::PairingRequired);
+        (said, took)
+    });
+    for (text, reason) in &said {
+        assert_eq!(text, t("pc-pairing-pairing-is-not-open-on"));
+        assert_eq!(*reason, PairRefusal::Closed);
+    }
+    assert!(took < desk::PAIRING_HANDOVER, "{took:?}");
+    // The other attempt never reached its connection: with it gone, nothing is
+    // counted, the refusals neither.
+    drop(other);
+    pc.settle("no wrong code counted", |d| {
+        !d.busy() && d.remember_until().is_none()
+    });
+}
+
+/// The person at the PC stops the attempt of the headset that pairs: its connection
+/// ends, and the pairing window, still open, takes the next headset.
+#[test]
+fn a_stopped_attempt_leaves_the_window_to_the_next_headset() {
+    let pc = TestPc::new("stopped");
+    let desk = Arc::clone(&pc.desk);
+    let (stopped, after) = connect(&pc, move |h| {
+        hello_unknown(h);
+        h.send(ClientMsg::PairBegin {
+            headset_shows: false,
+            name: "Stranger".into(),
+        });
+        assert!(matches!(h.recv().unwrap(), HostMsg::PairMsg { .. }));
+        assert_eq!(
+            desk.lock().unwrap().pairing_now().as_deref(),
+            Some("Stranger")
+        );
+        assert!(desk.lock().unwrap().stop_attempt());
+        h.recv().map_err(|e| e.kind())
+    });
+    assert!(after.is_err(), "the connection ends: {after:?}");
+    assert!(stopped.is_err());
+    pc.settle("the attempt ended", |d| d.pairing_now().is_none());
+    let desk = Arc::clone(&pc.desk);
+    let (accepted, paired) = connect(&pc, move |h| {
+        hello_unknown(h);
+        let paired = try_code(h, || {
+            desk.lock().unwrap().code_shown().unwrap().replace(' ', "")
+        });
+        h.send(ClientMsg::Open { parts: Vec::new() });
+        let _ = h.recv();
+        paired
+    });
+    assert_eq!(paired, Ok(true));
+    assert!(accepted.is_ok());
+}
+
+/// Wrong codes slow pairing down for the PC, not for a connection: the headset that
+/// dials again after them, and its next attempts, wait out the pause.
+#[test]
+fn a_pause_holds_for_a_headset_dialling_again() {
+    let pc = TestPc::new("pause");
+    let (_, free) = connect(&pc, |h| {
+        hello_unknown(h);
+        (0..MAX_ATTEMPTS)
+            .map(|_| try_code(h, wrong))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(free, [Ok(false), Ok(false), Ok(false)], "the free ones");
+    let (refused, (paused_after, again)) = connect(&pc, |h| {
+        hello_unknown(h);
+        (try_code(h, wrong), try_code(h, wrong))
+    });
+    assert_eq!(paused_after, Ok(false), "its turn, and a pause from then");
+    assert!(again.is_err(), "paused: {again:?}");
+    assert!(refused.is_err());
+    for _ in 0..2 {
+        let (refused, paused) = connect(&pc, |h| {
+            hello_unknown(h);
+            try_code(h, wrong)
+        });
+        assert!(paused.is_err(), "dialling again: {paused:?}");
+        assert!(refused.is_err());
+    }
+    assert!(pc.paired().is_empty());
+}
+
+/// A connection that ends while it pairs takes its turn with it: the code is not shown
+/// any more, and the next headset may pair.
+#[test]
+fn a_turn_goes_with_its_connection() {
+    let pc = TestPc::new("turn-gone");
+    let desk = Arc::clone(&pc.desk);
+    let (refused, shown) = connect(&pc, move |h| {
+        hello_unknown(h);
+        h.send(ClientMsg::PairBegin {
+            headset_shows: false,
+            name: "test headset".into(),
+        });
+        assert!(matches!(h.recv().unwrap(), HostMsg::PairMsg { .. }));
+        let shown = desk.lock().unwrap().code_shown();
+        h.link.closer.close();
+        shown
+    });
+    assert!(shown.is_some(), "shown while it pairs");
+    assert!(refused.is_err());
+    pc.settle("the turn is free", |d| !d.busy());
+    assert_eq!(pc.desk.lock().unwrap().code_shown(), None);
+}
+
+/// The settings window on the bus: the code a headset shows is typed there, reaches
+/// the connection waiting for it, and pairs.
+#[test]
+fn a_code_typed_in_the_window_pairs() {
+    let pc = TestPc::new("window-code");
+    assert!(!pc.desk.lock().unwrap().window(true));
+    let desk = Arc::clone(&pc.desk);
+    let (accepted, (paired, opened)) = connect(&pc, move |h| {
+        hello_unknown(h);
+        h.send(ClientMsg::PairBegin {
+            headset_shows: true,
+            name: "test headset".into(),
+        });
+        let (p, msg) = Pairing::start("314159");
+        h.send(ClientMsg::PairMsg { msg });
+        let until = Instant::now() + Duration::from_secs(5);
+        while desk.lock().unwrap().code_for().is_none() {
+            assert!(
+                Instant::now() < until,
+                "the window shows no headset waiting"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(desk.lock().unwrap().type_code("314159".into()));
+        let HostMsg::PairMsg { msg: theirs } = h.recv().unwrap() else {
+            panic!("expected PairMsg")
+        };
+        let key = p.finish(&theirs).unwrap();
+        let peer = h.link.peer.clone();
+        h.send(ClientMsg::PairConfirm {
+            tag: confirmation(&key, "headset", &peer, &h.id.public),
+        });
+        let HostMsg::PairResult { tag, .. } = h.recv().unwrap() else {
             panic!("expected PairResult")
         };
         h.send(ClientMsg::Open { parts: Vec::new() });
         (tag.is_some(), h.recv().unwrap())
     });
-    assert!(ok, "the codes must match");
+    assert!(paired, "the codes must match");
     assert_eq!(opened, HostMsg::Snapshot { parts: Vec::new() });
     assert!(accepted.is_ok());
-    assert_eq!(pc.security.trusted.lock().unwrap().len(), 1);
+    pc.wait_paired(1);
+    assert_eq!(pc.paired().len(), 1);
+    pc.settle("the attempt ended", |d| d.code_for().is_none());
 }
