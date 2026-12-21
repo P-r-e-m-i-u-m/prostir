@@ -416,17 +416,17 @@ fn a_failed_spawn_with_a_cached_retry_does_not_deadlock() {
         std::env::set_var("PROSTIR_TEST_SPAWN_FAIL", "1");
     }
     reset_probing_for_tests();
-    let mut catalog = Catalog {
+    let mut cached = Catalog {
         key: fingerprint(),
         path: Some(path),
         ..Catalog::default()
     };
-    catalog
+    cached
         .retry
         .push((Backend::Fake, None, Codec::H265, "retry".into()));
-    catalog.save();
+    cached.save();
 
-    let (done, wait) = std::sync::mpsc::channel();
+    let (done, wait) = mpsc::channel();
     std::thread::spawn(move || {
         start_probing();
         let _ = done.send(());
