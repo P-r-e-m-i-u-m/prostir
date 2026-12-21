@@ -410,6 +410,8 @@ fn a_failed_spawn_with_a_cached_retry_does_not_deadlock() {
     let dir = std::env::temp_dir().join(format!("prostir-spawn-fail-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("prostir").join("encoders.txt");
+    // SAFETY: the scenario runs in its own child process, so changing process-wide
+    // environment variables here cannot race with other tests.
     unsafe {
         std::env::set_var("XDG_CACHE_HOME", &dir);
         std::env::set_var("PROSTIR_FAKE_ENCODER", "broken");
