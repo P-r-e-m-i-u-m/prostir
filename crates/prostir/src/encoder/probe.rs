@@ -996,10 +996,6 @@ impl Drop for FindEnd {
     }
 }
 
-fn publish(catalog: Catalog) {
-    publish_to(shared(), catalog);
-}
-
 fn publish_to(shared: &Shared, catalog: Catalog) {
     *shared
         .catalog
