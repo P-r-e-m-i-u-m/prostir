@@ -944,8 +944,9 @@ fn finding(shared: &'static Shared, find: fn(&'static Shared)) {
 }
 
 /// As [`finding`], on the thread `spawn` makes. Where it makes none, `find` does not run
-/// here instead: the caller may be the main thread or a session's, which must not wait
-/// for the drivers. The catalog is then empty, as after a search that stopped abnormally.
+/// here instead: the caller is inside the `Once` of [`start_probing`], and is the main
+/// thread when the program starts, which the drivers must not hold up. The catalog is
+/// then empty, as after a search that stopped abnormally.
 fn finding_on(
     shared: &'static Shared,
     find: fn(&'static Shared),
