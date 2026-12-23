@@ -363,6 +363,20 @@ fn a_finder_that_ends_keeps_its_catalog() {
     assert_eq!(waited(shared), 1);
 }
 
+/// No thread can be made to find the encoders on: nothing is searched for on the
+/// caller's thread, and whoever waits for the catalog goes on, with none.
+#[test]
+fn a_finder_with_no_thread_leaves_an_empty_catalog() {
+    let shared = own_shared();
+    finding_on(
+        shared,
+        |_| panic!("searched on the caller's thread"),
+        |_| Err(std::io::Error::other("out of threads")),
+    );
+    assert_eq!(waited(shared), 0);
+    assert!(found(shared).encoders.is_empty());
+}
+
 /// A probe whose thread panics is answered by its own thread as failed (not counted as
 /// one that ran out of time or gave no answer), and one that ends with its own result.
 #[test]
@@ -391,49 +405,4 @@ fn a_probe_that_ends_answers_once() {
     .unwrap();
     let all: Vec<_> = answers.iter().collect();
     assert_eq!(all, [(3, Probed::Missing("x".to_owned()))]);
-}
-
-#[cfg(all(feature = "fake-desktop", target_os = "linux"))]
-#[test]
-fn a_failed_spawn_with_a_cached_retry_does_not_deadlock() {
-    if std::env::var_os("PROSTIR_TEST_SPAWN_CHILD").is_none() {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("--exact")
-            .arg("a_failed_spawn_with_a_cached_retry_does_not_deadlock")
-            .env("PROSTIR_TEST_SPAWN_CHILD", "1")
-            .status()
-            .unwrap();
-        assert!(status.success(), "the spawn-failure scenario must finish");
-        return;
-    }
-
-    let dir = std::env::temp_dir().join(format!("prostir-spawn-fail-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let path = dir.join("prostir").join("encoders.txt");
-    // SAFETY: the scenario runs in its own child process, so changing process-wide
-    // environment variables here cannot race with other tests.
-    unsafe {
-        std::env::set_var("XDG_CACHE_HOME", &dir);
-        std::env::set_var("PROSTIR_FAKE_ENCODER", "broken");
-        std::env::set_var("PROSTIR_TEST_SPAWN_FAIL", "1");
-    }
-    reset_probing_for_tests();
-    let mut cached = Catalog {
-        key: fingerprint(),
-        path: Some(path),
-        ..Catalog::default()
-    };
-    cached
-        .retry
-        .push((Backend::Fake, None, Codec::H265, "retry".into()));
-    cached.save();
-
-    let (done, wait) = mpsc::channel();
-    std::thread::spawn(move || {
-        start_probing();
-        let _ = done.send(());
-    });
-    wait.recv_timeout(Duration::from_secs(5))
-        .expect("start_probing deadlocked after a failed spawn");
-    let _ = catalog();
 }

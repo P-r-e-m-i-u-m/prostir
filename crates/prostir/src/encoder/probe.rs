@@ -19,23 +19,21 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use log::{info, warn};
+use log::{error, info, warn};
 use prostir_proto::Codec;
 
 use super::choice::{Backend, CodecCaps, EncoderCaps, Kind, Ranked, Wanted, rank};
 use super::{EncoderConfig, Input, NotOpened, encoding};
 use crate::platform::{AdapterId, Memory};
 use crate::screen::ScreenId;
-
-static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// How long one probe may take, from its own start.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -931,46 +929,37 @@ fn shared() -> &'static Shared {
 /// probed. Called when the program starts (after GStreamer), so the first headset does
 /// not wait for it; the threads end once done, and an idle PC sleeps as before.
 pub fn start_probing() {
-    if STARTED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    finding(shared(), find);
-}
-
-fn injected_spawn_failure() -> bool {
-    #[cfg(feature = "fake-desktop")]
-    return std::env::var("PROSTIR_TEST_SPAWN_FAIL").as_deref() == Ok("1");
-    #[cfg(not(feature = "fake-desktop"))]
-    return false;
-}
-
-#[cfg(all(test, feature = "fake-desktop"))]
-fn reset_probing_for_tests() {
-    STARTED.store(false, Ordering::SeqCst);
-    *shared()
-        .catalog
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| finding(shared(), find));
 }
 
 /// Runs `find` on a thread of its own, which publishes the catalog to `shared`.
 fn finding(shared: &'static Shared, find: fn(&'static Shared)) {
-    let alive = Alive::new();
-    let spawned = if injected_spawn_failure() {
-        Err(std::io::Error::other("injected spawn failure"))
-    } else {
+    finding_on(shared, find, |work| {
         std::thread::Builder::new()
             .name("encoders".into())
-            .spawn(move || {
-                let _alive = alive;
-                let _end = FindEnd(shared);
-                find(shared);
-            })
-    };
-    if let Err(e) = spawned {
-        warn!("no thread to probe the encoders on: {e}; probing here");
+            .spawn(work)
+            .map(drop)
+    });
+}
+
+/// As [`finding`], on the thread `spawn` makes. Where it makes none, `find` does not run
+/// here instead: the caller may be the main thread or a session's, which must not wait
+/// for the drivers. The catalog is then empty, as after a search that stopped abnormally.
+fn finding_on(
+    shared: &'static Shared,
+    find: fn(&'static Shared),
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
+) {
+    let alive = Alive::new();
+    let spawned = spawn(Box::new(move || {
+        let _alive = alive;
         let _end = FindEnd(shared);
         find(shared);
+    }));
+    if let Err(e) = spawned {
+        error!("no thread to find the video encoders on: {e}; none is used this run");
+        publish_to(shared, Catalog::default());
     }
 }
 
@@ -1044,7 +1033,7 @@ fn find(shared: &'static Shared) {
         .collect();
     info!("probing again in the background: {}", names.join(", "));
     let results = probe(&again);
-    let mut catalog = self::catalog();
+    let mut catalog = found(shared);
     for (asked, probed) in results {
         catalog.add(asked, probed);
     }
